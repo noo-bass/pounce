@@ -29,39 +29,56 @@ private struct CatPerch: View {
     let state: PointerState
     private let bedSize = CGSize(width: 188, height: 125)
     private let sittingSize = CGSize(width: 100, height: 104)
-    private let lyingSize = CGSize(width: 125, height: 114)
-    // From prepare_assets.py: the mouth's centre on the sitting cat, and the mouth images' width, as shares of the cat.
-    private let mouthCentre = CGPoint(x: 0.468, y: 0.428)
-    private let mouthWidth: CGFloat = 0.198
+    private let lyingSize = CGSize(width: 100, height: 91)
     private let bedDrop: CGFloat = 34 // how far below the cat's top the bed starts, so the cat sits in it
+    private var sittingCatLeft: CGFloat { (bedSize.width - sittingSize.width) / 2 - 5 }
+    // From prepare_assets.py, as shares of the sitting cat: where its mouth's upper lip is, and how wide the mouth images
+    // are. Each mouth image has its upper lip mouthLipPad of the way down, so open mouths hang down like a jaw.
+    private let mouthCentreX: CGFloat = 0.468
+    private let mouthTopY: CGFloat = 0.409
+    private let mouthWidth: CGFloat = 0.137
+    private let mouthLipPad: CGFloat = 0.1
 
     var body: some View {
-        HStack(alignment: .top, spacing: -50) { // the bubble starts just right of the cat, over the bed's edge
-            ZStack(alignment: .top) {
-                Artwork.image("bed").resizable().frame(width: bedSize.width, height: bedSize.height).offset(y: bedDrop)
-                if state.isResting {
-                    Artwork.image("cat-lying").resizable().frame(width: lyingSize.width, height: lyingSize.height).offset(y: 16)
-                } else {
-                    sittingCat.offset(x: -5)
-                }
-            }
-            .frame(width: bedSize.width, height: bedSize.height + bedDrop, alignment: .top)
-            .animation(.easeInOut(duration: 0.25), value: state.isResting)
-
-            if let text = state.bubbleText {
-                HStack(alignment: .center, spacing: 4) {
-                    puff(6)
-                    puff(10)
-                    CloudBubble(text: text)
-                }
-                .padding(.top, mouthCentre.y * sittingSize.height - 14) // level with the mouth
-                .transition(.opacity)
+        ZStack(alignment: .topLeading) {
+            Artwork.image("bed").resizable().frame(width: bedSize.width, height: bedSize.height).offset(y: bedDrop)
+            if state.isResting {
+                Artwork.image("cat-lying").resizable()
+                    .frame(width: lyingSize.width, height: lyingSize.height)
+                    .offset(x: (bedSize.width - lyingSize.width) / 2, y: 17)
+                    .transition(.opacity)
+            } else {
+                sittingCat.offset(x: sittingCatLeft).transition(.opacity)
             }
         }
-        .frame(width: bedSize.width + 2 * 340, alignment: .leading) // room for the bubble on the right, while the cat stays centred
-        .offset(x: 340)
+        .frame(width: bedSize.width, height: bedSize.height + bedDrop, alignment: .topLeading)
+        // An overlay, so the bubble can spill out to the right without moving the cat off centre.
+        .overlay(alignment: .topLeading) { speech }
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.15), value: state.bubbleText == nil)
+        .animation(.easeInOut(duration: 0.3), value: state.isResting)
+        .animation(.spring(duration: 0.35, bounce: 0.3), value: state.bubbleText == nil)
+    }
+
+    @ViewBuilder private var speech: some View {
+        if let text = state.bubbleText {
+            let mouthY = mouthTopY * sittingSize.height
+            let cheek = sittingCatLeft + sittingSize.width * 0.9 // the right edge of the cat's head
+            ZStack(alignment: .topLeading) {
+                // Two little clouds leading from beside the cat's face to the bubble, like the ones floating by the bed.
+                tailPuff(9).offset(x: cheek + 6, y: mouthY + 4)
+                tailPuff(14).offset(x: cheek + 17, y: mouthY - 7)
+                SpeechCloud(text: text).offset(x: cheek + 30, y: mouthY - 28)
+            }
+            .frame(width: 520, alignment: .topLeading)
+            .transition(.scale(scale: 0.5, anchor: UnitPoint(x: 0.2, y: 0.3)).combined(with: .opacity))
+        }
+    }
+
+    private func tailPuff(_ size: CGFloat) -> some View {
+        Circle()
+            .fill(LinearGradient(colors: [Palette.cloudTop, Palette.cloud], startPoint: .top, endPoint: .bottom))
+            .overlay(Circle().stroke(Palette.outline, lineWidth: 2.5))
+            .frame(width: size, height: size)
     }
 
     private var sittingCat: some View {
@@ -71,67 +88,78 @@ private struct CatPerch: View {
                 let size = mouthWidth * sittingSize.width
                 Artwork.mouth(state.mouthShape).resizable()
                     .frame(width: size, height: size)
-                    .offset(x: mouthCentre.x * sittingSize.width - size / 2, y: mouthCentre.y * sittingSize.height - size / 2)
+                    .offset(x: mouthCentreX * sittingSize.width - size / 2, y: mouthTopY * sittingSize.height - mouthLipPad * size)
             }
-    }
-
-    /// The little clouds between the cat's mouth and the bubble.
-    private func puff(_ size: CGFloat) -> some View {
-        Circle().fill(Palette.cloud).overlay(Circle().stroke(Palette.outline, lineWidth: 2)).frame(width: size, height: size)
     }
 }
 
-private struct CloudBubble: View {
+/// The speech bubble: the model's words inside a cloud drawn like the artwork's.
+private struct SpeechCloud: View {
     let text: String
-    private let longestShown = 200 // the end of a long turn, not a wall of text
 
     var body: some View {
-        Text(text.count > longestShown ? "…" + text.suffix(longestShown) : text)
+        Text(text)
             .font(.system(size: 14, weight: .medium, design: .rounded))
-            .foregroundStyle(Palette.outline)
-            .frame(maxWidth: 280, alignment: .leading)
+            .lineSpacing(2)
+            .foregroundStyle(Palette.ink)
+            .lineLimit(4)
+            .truncationMode(.head) // a long turn shows its newest words
+            .frame(maxWidth: 250, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .background(CloudShape().fill(Palette.cloud))
-            .overlay(CloudShape().stroke(Palette.outline, lineWidth: 3))
+            .padding(.horizontal, 30)
+            .padding(.vertical, 26)
+            .background(CloudOutline())
+            .shadow(color: Palette.outline.opacity(0.18), radius: 8, y: 4)
     }
 }
 
-/// A rectangle whose edges are a row of outward bumps, like the clouds the cat's bed sits on.
-struct CloudShape: Shape {
-    var bump: CGFloat = 7
+/// A filled, outlined cloud, shaded like the cloud under the cat's bed.
+private struct CloudOutline: View {
+    var body: some View {
+        PuffyCloud()
+            .fill(LinearGradient(colors: [Palette.cloudTop, Palette.cloud], startPoint: .top, endPoint: .bottom))
+            .overlay(PuffyCloud().stroke(Palette.outline, style: StrokeStyle(lineWidth: 2.5, lineJoin: .round)))
+    }
+}
+
+/// A cloud like the ones in the artwork: a rounded body ringed with puffs of uneven sizes, big along the top,
+/// smaller along the bottom and a round one at each end, joined into one outline.
+/// The puff sizes follow a fixed pattern, so the outline stays put as the text grows.
+struct PuffyCloud: Shape {
+    private static let puffPattern: [CGFloat] = [1.0, 0.72, 1.15, 0.82, 1.05, 0.78, 0.95]
 
     func path(in rect: CGRect) -> Path {
-        let inner = rect.insetBy(dx: bump, dy: bump)
-        let corners = [CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.minY),
-                       CGPoint(x: inner.maxX, y: inner.maxY), CGPoint(x: inner.minX, y: inner.maxY)]
-        var path = Path()
-        path.move(to: corners[0])
-        for index in 0..<4 {
-            let start = corners[index], end = corners[(index + 1) % 4]
-            let length = hypot(end.x - start.x, end.y - start.y)
-            let bumpCount = max(1, Int((length / (bump * 3)).rounded()))
-            // Clockwise on screen (y down), so outward is the edge direction turned a quarter to the left.
-            let outward = CGPoint(x: (end.y - start.y) / length, y: -(end.x - start.x) / length)
-            for step in 0..<bumpCount {
-                let from = CGFloat(step) / CGFloat(bumpCount), to = CGFloat(step + 1) / CGFloat(bumpCount)
-                let middle = (from + to) / 2
-                path.addQuadCurve(
-                    to: CGPoint(x: start.x + (end.x - start.x) * to, y: start.y + (end.y - start.y) * to),
-                    control: CGPoint(x: start.x + (end.x - start.x) * middle + outward.x * bump * 2,
-                                     y: start.y + (end.y - start.y) * middle + outward.y * bump * 2))
+        let puff = min(rect.height * 0.36, 20) // a typical puff's radius
+        let body = rect.insetBy(dx: puff * 0.7, dy: puff * 0.7)
+        var cloud = CGPath(roundedRect: body, cornerWidth: min(body.height / 2, puff), cornerHeight: min(body.height / 2, puff), transform: nil)
+        func addCircle(_ centre: CGPoint, _ radius: CGFloat) {
+            cloud = cloud.union(CGPath(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2), transform: nil))
+        }
+        func addRow(y: CGFloat, size: CGFloat, startingAt patternIndex: Int) {
+            var x = body.minX + puff * 0.6
+            var index = patternIndex
+            while x <= body.maxX - puff * 0.6 {
+                let radius = puff * size * Self.puffPattern[index % Self.puffPattern.count]
+                addCircle(CGPoint(x: x, y: y), radius)
+                x += radius * 1.35
+                index += 1
             }
         }
-        path.closeSubpath()
-        return path
+        addRow(y: body.minY + puff * 0.2, size: 1, startingAt: 0)
+        addRow(y: body.maxY - puff * 0.3, size: 0.75, startingAt: 3)
+        let endRadius = min(body.height * 0.55, puff * 1.3)
+        addCircle(CGPoint(x: body.minX + endRadius * 0.4, y: body.midY), endRadius)
+        addCircle(CGPoint(x: body.maxX - endRadius * 0.4, y: body.midY + puff * 0.1), endRadius * 0.92)
+        return Path(cloud)
     }
 }
 
 /// Colours sampled from the bed artwork by prepare_assets.py.
 enum Palette {
-    static let cloud = Color(red: 248 / 255, green: 236 / 255, blue: 232 / 255)
+    static let cloudTop = Color(red: 253 / 255, green: 247 / 255, blue: 244 / 255)
+    static let cloud = Color(red: 248 / 255, green: 230 / 255, blue: 224 / 255)
     static let outline = Color(red: 163 / 255, green: 96 / 255, blue: 89 / 255)
+    static let ink = Color(red: 128 / 255, green: 70 / 255, blue: 64 / 255) // a shade darker than the outline, so text reads
 }
 
 /// The prepared artwork in the app's resources, each loaded once.

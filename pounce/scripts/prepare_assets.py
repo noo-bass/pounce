@@ -56,13 +56,22 @@ save_small(Image.open(source / "Kawaii Cat Bed on Cloud.png"), "bed.png", 480)
 save_small(Image.open(source / "Kawaii cream paw cursor pair 1.png"), "paw-pointing.png", 128)
 save_small(Image.open(source / "Kawaii cream paw cursor pair 2.png"), "paw-open.png", 128)
 
-# The mouth atlas: a 4 by 4 grid; each cell is saved whole so every mouth keeps the same centre.
+# The mouth atlas: a 4 by 4 grid. The mouths sit at different heights in their cells, so each is cropped to the same
+# square with its upper lip at the same place: centred across, its top MOUTH_TOP_PAD of the way down. Open mouths then
+# hang down from the closed mouth's line, like a jaw dropping.
+MOUTH_TOP_PAD = 0.1
 atlas = Image.open(source / "Kitten lip sync mouth atlas.png").convert("RGBA")
 cell = atlas.width // 4
+crop_size = int(cell * 0.7)
 for index in range(16):
     column, row = index % 4, index // 4
-    atlas.crop((column * cell, row * cell, (column + 1) * cell, (row + 1) * cell)).resize((128, 128), Image.LANCZOS).save(out / f"mouth-{index:02}.png")
-resting_mouth = bounding_box(atlas.crop((0, 0, cell, cell)), is_outline, (0, 0, cell, cell))
+    left, top = column * cell, row * cell
+    box = atlas.crop((left, top, left + cell, top + cell)).getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox()
+    centre_x = left + (box[0] + box[2]) / 2
+    crop_top = top + box[1] - MOUTH_TOP_PAD * crop_size
+    atlas.crop((round(centre_x - crop_size / 2), round(crop_top), round(centre_x + crop_size / 2), round(crop_top) + crop_size)) \
+        .resize((128, 128), Image.LANCZOS).save(out / f"mouth-{index:02}.png")
+resting_mouth = atlas.crop((0, 0, cell, cell)).getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox()
 
 # Where the paw's fingertip is: the opaque pixel furthest up and to the left.
 paw = Image.open(source / "Kawaii cream paw cursor pair 1.png").convert("RGBA")
@@ -82,7 +91,8 @@ bed = Image.open(source / "Kawaii Cat Bed on Cloud.png").convert("RGBA")
 cloud_fill = bed.getpixel((bed.width // 2, int(bed.height * 0.82)))
 outline = bed.getpixel(next((x, int(bed.height * 0.5)) for x in range(bed.width) if is_outline(bed.getpixel((x, int(bed.height * 0.5))))))
 
-print(f"mouth centre on the sitting cat: x {((mouth[0] + mouth[2]) / 2) / w:.3f}, y {((mouth[1] + mouth[3]) / 2) / h:.3f} of its size")
-print(f"mouth cell width as a share of the cat's width: {(cell * (mouth[2] - mouth[0]) / (resting_mouth[2] - resting_mouth[0])) / w:.3f}")
+print(f"mouth on the sitting cat: centre x {((mouth[0] + mouth[2]) / 2) / w:.3f}, top y {mouth[1] / h:.3f} of its size")
+print(f"mouth image width as a share of the cat's width: {(crop_size * (mouth[2] - mouth[0]) / (resting_mouth[2] - resting_mouth[0])) / w:.3f}")
+print(f"upper lip sits {MOUTH_TOP_PAD} of the way down each mouth image")
 print(f"paw tip: x {tip[0] / paw.width:.3f}, y {tip[1] / paw.height:.3f} of its size")
 print(f"cloud fill {cloud_fill[:3]}, outline {outline[:3]}")
