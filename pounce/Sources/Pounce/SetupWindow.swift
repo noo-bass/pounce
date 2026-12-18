@@ -86,13 +86,21 @@ private struct SetupView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            // Kibby asleep in her bed, laid out like CatPerch in PounceView: she wakes up on screen once you press Launch.
+            // Kibby sitting in her bed, laid out like CatPerch in PounceView.
             ZStack(alignment: .topLeading) {
                 Artwork.image("bed").resizable().frame(width: 188, height: 125).offset(y: 34)
-                Artwork.image("cat-lying").resizable().frame(width: 100, height: 91).offset(x: 44, y: 17)
+                Artwork.image("cat-sitting").resizable().frame(width: 100, height: 104)
+                    .overlay(alignment: .topLeading) {
+                        // Her resting mouth, placed with the same shares of the cat as CatPerch.sittingCat uses.
+                        let size = 0.137 * 100.0
+                        Artwork.mouth(PointerState.restingMouth).resizable()
+                            .frame(width: size, height: size)
+                            .offset(x: 0.468 * 100 - size / 2, y: 0.409 * 104 - 0.1 * size)
+                    }
+                    .offset(x: 39)
             }
             .frame(width: 188, height: 159, alignment: .topLeading)
-            .accessibilityLabel("Kibby asleep in her bed")
+            .accessibilityLabel("Kibby sitting in her bed")
             VStack(spacing: 4) {
                 Text("Hi, I'm Kibby!").font(.system(size: 22, weight: .bold, design: .rounded))
                 Text("Let me hear you, see your screen and use your Mac, give me your Gemini key, and I'll pounce.")
