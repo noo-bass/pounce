@@ -23,11 +23,12 @@ final class Conversation {
 
     func start() async {
         do {
-            let id = try await session.create(systemInstruction: ModelFunctions.systemInstruction,
-                                              functions: ModelFunctions.declarations,
-                                              microphoneRate: Int(Microphone.sampleRate))
-            Console.log("interaction created: \(id)")
-            session.connect()
+            // Check permissions before creating the interaction: each one created counts towards the daily limit.
+            guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+                throw NSError(domain: "Conversation", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                    "Screen Recording is not allowed yet: turn on Overlay in System Settings > Privacy & Security > Screen & System Audio Recording, then run again"])
+            }
+            // Mic and screen start first; what they produce before the connection opens is dropped.
             try await microphone.start { [session] chunk in
                 // Never stop sending audio: on a WebSocket, continuous audio is what keeps the session alive.
                 session?.send(["event_type": "input.audio.append", "data": chunk.base64EncodedString()])
@@ -37,6 +38,11 @@ final class Conversation {
                 self.lock.withLock { self.latestFrameSize = frameSize }
                 self.session.send(["event_type": "input.video.append", "mime_type": "image/jpeg", "data": jpeg.base64EncodedString()])
             }
+            let id = try await session.create(systemInstruction: ModelFunctions.systemInstruction,
+                                              functions: ModelFunctions.declarations,
+                                              microphoneRate: Int(Microphone.sampleRate))
+            Console.log("interaction created: \(id)")
+            session.connect()
             Console.log("connected, start talking (quit from the menu bar dot to hang up)")
         } catch {
             Console.log("could not start: \(error.localizedDescription)")
