@@ -100,13 +100,14 @@ enum ComputerActions {
             return "ok scrolled \(direction) \(amount)"
         case "type":
             guard let text = input["text"] as? String else { return "error type needs text" }
-            typeText(text)
-            return "ok typed \(text.count) characters"
+            let typed = typeText(text)
+            return typed == text.count ? "ok typed \(typed) characters" : "error stopped by the user after typing \(typed) of \(text.count) characters"
         case "key":
             guard let combination = input["text"] as? String else { return "error key needs text" }
             let repeatCount = min(max((input["repeat"] as? NSNumber)?.intValue ?? 1, 1), 100)
             guard let (keyCode, flags) = keyCombination(combination) else { return "error unknown key: \(oneLine(combination))" }
-            for _ in 0..<repeatCount {
+            for pressNumber in 0..<repeatCount {
+                if StopRequest.shouldStopRunningAction { return "error stopped by the user after \(pressNumber) presses" }
                 postKey(keyCode, isDown: true, flags: flags)
                 postKey(keyCode, isDown: false, flags: flags)
             }
@@ -118,13 +119,14 @@ enum ComputerActions {
             let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), longestHoldOrWaitSeconds)
             heldKey = (keyCode, flags)
             postKey(keyCode, isDown: true, flags: flags)
-            Thread.sleep(forTimeInterval: seconds)
+            let heldFully = StopRequest.sleep(seconds: seconds)
             postKey(keyCode, isDown: false, flags: flags)
             heldKey = nil
+            if !heldFully { return "error stopped by the user" }
             return "ok held \(combination) for \(seconds)s"
         case "wait":
             let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), longestHoldOrWaitSeconds)
-            Thread.sleep(forTimeInterval: seconds)
+            guard StopRequest.sleep(seconds: seconds) else { return "error stopped by the user" }
             return "ok waited \(seconds)s"
         default:
             return "error unknown action: \(name)"
@@ -190,11 +192,14 @@ enum ComputerActions {
     private static func postKey(_ keyCode: CGKeyCode, isDown: Bool, flags: CGEventFlags) {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: isDown)
         event?.flags = flags
+        event?.setIntegerValueField(.eventSourceUserData, value: StopRequest.ownEventMarker) // so the model's Escape is not the user's stop
         event?.post(tap: .cghidEventTap)
     }
 
-    private static func typeText(_ text: String) {
-        for character in text {
+    /// Returns how many characters were typed: fewer than asked if the user stopped it.
+    private static func typeText(_ text: String) -> Int {
+        for (index, character) in text.enumerated() {
+            if StopRequest.shouldStopRunningAction { return index }
             if character == "\n" {
                 postKey(36, isDown: true, flags: [])
                 postKey(36, isDown: false, flags: [])
@@ -209,6 +214,7 @@ enum ComputerActions {
             }
             Thread.sleep(forTimeInterval: 0.005) // some apps drop characters that arrive in the same instant
         }
+        return text.count
     }
 
     private static func modifierFlags(_ text: String?) -> CGEventFlags {

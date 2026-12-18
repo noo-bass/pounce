@@ -165,6 +165,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var conversation: Conversation?
     var keepAlive: [AnyObject] = []
 
+    @objc func stopActions() {
+        StopRequest.stop()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         conversation?.stop()
         ComputerActions.releaseHeldInputs()
@@ -208,6 +212,7 @@ struct PounceApp {
         }
 
         if !CommandLine.arguments.contains("--check-devices") { ScreenText.warmUp() }
+        if let escapeWatcher = StopRequest.listenForDoubleEscape() { delegate.keepAlive.append(escapeWatcher as AnyObject) }
         if CommandLine.arguments.contains("--stdin") {
             readCommandsFromStandardInput(state: state)
         } else if CommandLine.arguments.contains("--check-devices") {
@@ -236,6 +241,8 @@ struct PounceApp {
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pounce")
         let menu = NSMenu()
+        let stopItem = menu.addItem(withTitle: "Stop what it's doing (Esc Esc)", action: #selector(AppDelegate.stopActions), keyEquivalent: "")
+        stopItem.target = delegate
         menu.addItem(withTitle: "Hang up and quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
         delegate.keepAlive.append(statusItem)
@@ -276,15 +283,18 @@ struct PounceApp {
             while let line = readLine() {
                 let verb = String(line.prefix { $0 != " " })
                 let argument = String(line.dropFirst(verb.count + 1))
+                let ticket = StopRequest.ticket()
                 if verb == "point_at" {
-                    actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], positionsOnGrid: false, showTarget: showTarget)) }
+                    actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], positionsOnGrid: false, ticket: ticket, showTarget: showTarget)) }
+                } else if verb == "stop" {
+                    StopRequest.stop() // straight away, not queued: the same as pressing Escape twice
                 } else if ["point", "say", "hide"].contains(verb) {
                     Task { @MainActor in state.apply(command: line) }
                 } else {
                     let arguments = (try? JSONSerialization.jsonObject(with: Data(argument.utf8))) as? [String: Any]
                     actionQueue.async {
                         guard argument.isEmpty || arguments != nil else { return reply("error \(verb) input is not a JSON object") }
-                        reply(ModelFunctions.run(verb, arguments: arguments ?? [:], positionsOnGrid: false, showTarget: showTarget))
+                        reply(ModelFunctions.run(verb, arguments: arguments ?? [:], positionsOnGrid: false, ticket: ticket, showTarget: showTarget))
                     }
                 }
             }

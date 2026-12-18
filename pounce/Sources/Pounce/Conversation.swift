@@ -94,8 +94,9 @@ final class Conversation {
         }
         let argumentsText = (try? JSONSerialization.data(withJSONObject: arguments)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         Console.log("call: \(name) \(argumentsText)")
+        let ticket = StopRequest.ticket()
         actionQueue.async { [state, session] in
-            let result = ModelFunctions.run(name, arguments: arguments, positionsOnGrid: true) { target in
+            let result = ModelFunctions.run(name, arguments: arguments, positionsOnGrid: true, ticket: ticket) { target in
                 Task { @MainActor in state.position = target }
             }
             Console.log("result: \(result)")

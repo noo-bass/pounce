@@ -9,6 +9,8 @@ enum ModelFunctions {
 
     When you mention something on screen, or the user asks where something is, call point_at with its visible text.
 
+    Never close, quit or delete anything that may hold unsaved work unless the user names that exact thing.
+
     To act, prefer the direct functions, because they are faster and say whether they worked: \
     switch_to_app to open an app or bring it to the front, open for web addresses and files, \
     menu for menu bar commands, press for buttons, tabs, checkboxes and links by their visible text, \
@@ -94,7 +96,9 @@ enum ModelFunctions {
 
     /// Runs one call and returns its reply line. Set `positionsOnGrid` for the model's calls;
     /// leave it off when positions are already screen points (test mode).
-    static func run(_ name: String, arguments: [String: Any], positionsOnGrid: Bool, showTarget: (CGPoint) -> Void) -> String {
+    /// `ticket` comes from `StopRequest.ticket()` when the call arrived: a call the user stopped before it ran is skipped.
+    static func run(_ name: String, arguments: [String: Any], positionsOnGrid: Bool, ticket: Int, showTarget: (CGPoint) -> Void) -> String {
+        guard StopRequest.begin(ticket: ticket) else { return "error stopped by the user before it ran" }
         guard names.contains(name) || ComputerActions.names.contains(name) else { return "error unknown function \(name)" }
         var arguments = arguments
         if positionsOnGrid {

@@ -64,7 +64,7 @@ enum AppActions {
 
     private static func waitUntilFrontmost(_ lowercasedName: String, seconds: Double) -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline {
+        while Date() < deadline, !StopRequest.shouldStopRunningAction {
             if AccessibilityTree.frontmostApp()?.localizedName?.lowercased().contains(lowercasedName) == true { return true }
             Thread.sleep(forTimeInterval: 0.05)
         }
@@ -236,7 +236,21 @@ enum AppActions {
         return "ok opened \(url.absoluteString)"
     }
 
+    /// AppleScript can do things that cannot be undone. A model once closed every TextEdit document "saving no"
+    /// and force-quit TextEdit through `do shell script`, losing unsaved work. These are refused outright.
+    private static let refusedInScripts: [(phrase: String, reason: String)] = [
+        ("do shell script", "runs shell commands"),
+        ("saving no", "throws away unsaved work"),
+        ("empty trash", "deletes files for good"),
+        ("empty the trash", "deletes files for good"),
+    ]
+
     private static func runAppleScript(_ script: String) -> String {
+        // Lower case with single spaces, so "Saving   No" or a line break between the words is still caught.
+        let normalised = script.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if let refused = refusedInScripts.first(where: { normalised.contains($0.phrase) }) {
+            return "error refused: this script \(refused.reason) (\"\(refused.phrase)\"). Find another way, or ask the user to do it"
+        }
         let run = runProcess("/usr/bin/osascript", ["-e", script], timeoutSeconds: 30)
         guard run.status == 0 else { return "error \(oneLine(run.errorOutput.isEmpty ? "osascript failed" : run.errorOutput))" }
         let output = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -254,7 +268,11 @@ enum AppActions {
         process.standardError = errorOutput
         do { try process.run() } catch { return (-1, "", error.localizedDescription) }
         let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        while process.isRunning, Date() < deadline, !StopRequest.shouldStopRunningAction { Thread.sleep(forTimeInterval: 0.02) }
+        if process.isRunning, StopRequest.shouldStopRunningAction {
+            process.terminate()
+            return (-1, "", "stopped by the user")
+        }
         if process.isRunning {
             process.terminate()
             return (-1, "", "timed out after \(Int(timeoutSeconds)) seconds")
