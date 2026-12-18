@@ -7,9 +7,14 @@
 Put your key in `.env` at the repo root (git ignores it):
 
 ```sh
+swift build --package-path overlay   # the dot and the hands, see overlay/README.md
 cp .env.example .env   # then paste your key into .env
 uv run duplex/live.py
 ```
+
+The model can point the dot at things (`point_at`) and use Claude's 17 computer use actions (click, type, key, scroll, drag and so on), which the overlay carries out on your real Mac. Add `--confirm-actions` to approve each mouse or keyboard action in the terminal first. Every call and reply is logged with a timestamp.
+
+`screenshot` and `zoom` only save a file for now: the model sees the screen through the 1 frame per second stream, not through those.
 
 Press Ctrl+C to hang up. To test the microphone and screen capture without connecting, run `uv run duplex/live.py --check-devices`.
 
@@ -19,6 +24,7 @@ The first run makes macOS ask for two permissions for your terminal app. Grant b
 
 - **Microphone**, so it can hear you.
 - **Screen Recording**, so it can see the screen. Without it you only get the desktop wallpaper.
+- **Accessibility**, so the overlay can find buttons, click and type.
 
 ## Limits and cost
 
