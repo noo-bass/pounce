@@ -2,25 +2,27 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key>
-    <string>com.noo-bass.pounce</string>
-    <key>CFBundleName</key>
-    <string>Pounce</string>
-    <key>CFBundleExecutable</key>
-    <string>Pounce</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSMicrophoneUsageDescription</key>
-    <string>Pounce streams your voice to Gemini so you can talk to it.</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Pounce runs AppleScript when the model asks to control an app through its scripting.</string>
+	<key>CFBundleExecutable</key>
+	<string>Pounce</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.noo-bass.pounce</string>
+	<key>CFBundleName</key>
+	<string>Pounce</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Pounce runs AppleScript when the model asks to control an app through its scripting.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Pounce streams your voice to Gemini so you can talk to it.</string>
 </dict>
 </plist>

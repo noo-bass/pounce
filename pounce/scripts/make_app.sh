@@ -14,4 +14,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/"
 rm -rf "$APP/Contents/Resources/Pounce_Pounce.bundle"
 cp -R "$BUILT/Pounce_Pounce.bundle" "$APP/Contents/Resources/" # the artwork
-codesign --force --sign "${CODESIGN_IDENTITY:-Apple Development}" "$APP"
+# Hardened runtime with the app's entitlements on every build, as notarization requires, so a debug build fails the
+# same way a release would. CODESIGN_TIMESTAMP=1 adds Apple's secure timestamp, which notarization also requires.
+codesign --force --options runtime --entitlements Pounce.entitlements ${CODESIGN_TIMESTAMP:+--timestamp} \
+  --sign "${CODESIGN_IDENTITY:-Apple Development}" "$APP"
