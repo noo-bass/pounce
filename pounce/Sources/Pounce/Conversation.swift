@@ -24,7 +24,7 @@ final class Conversation {
             // Check permissions before creating the interaction: each one created counts towards the daily limit.
             guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
                 throw NSError(domain: "Conversation", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                    "Screen Recording is not allowed yet: turn on Overlay in System Settings > Privacy & Security > Screen & System Audio Recording, then run again"])
+                    "Screen Recording is not allowed yet: turn on Pounce in System Settings > Privacy & Security > Screen & System Audio Recording, then run again"])
             }
             // Mic and screen start first; what they produce before the connection opens is dropped.
             try await microphone.start { [session] chunk in
@@ -68,7 +68,7 @@ final class Conversation {
             if speaker == "model" {
                 modelTurnText += text
                 let shown = modelTurnText
-                Task { @MainActor in self.state.bubbleText = shown }
+                Task { @MainActor in self.state.say(shown) }
             }
         case "function_call":
             answer(event)

@@ -22,7 +22,7 @@ enum ScreenText {
     }
 
     /// Every on-screen occurrence of `query`: whole-line matches first, then lines that contain it. Case is ignored.
-    /// The overlay itself is left out, so the bubble's own words never match.
+    /// Pounce's own windows are left out, so the bubble's own words never match.
     static func find(_ query: String) -> Result<[Match], Error> {
         let wanted = query.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { return .success([]) }

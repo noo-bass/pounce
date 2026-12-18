@@ -1,21 +1,21 @@
-# overlay
+# Pounce
 
-The Mac app. It talks to Google's `gemini-live-duplex-1` directly, with no Python: it streams your microphone and one frame of the screen per second, prints both sides of the conversation in the terminal, shows the model's words in a bubble next to a floating dot, and carries out the model's function calls on your Mac without asking.
+The Mac app. It talks to Google's `gemini-live-duplex-1` directly, with no Python: it streams your microphone and one frame of the screen per second, prints both sides of the conversation in the terminal, has a cat on a cloud bed at the top of the screen say the model's words in a cloud bubble, with its mouth moving as the words arrive, and moves a paw to carry out the model's function calls on your Mac without asking. After 5 quiet seconds the cat lies down.
 
 ## Run
 
 Put your key in `.env` at the repo root (`cp .env.example .env`, then paste the key), then:
 
 ```bash
-overlay/run.sh
+pounce/run.sh
 ```
 
-That builds `Overlay.app`, signs it with your Apple Development certificate and opens it, with the transcript in your terminal. Hang up from the dot in the menu bar, or press Ctrl+C in the terminal. `overlay/run.sh --check-devices` captures one second of screen and microphone without connecting.
+That builds `Pounce.app`, signs it with your Apple Development certificate and opens it, with the transcript in your terminal. Hang up from the paw in the menu bar, or press Ctrl+C in the terminal. `pounce/run.sh --check-devices` captures one second of screen and microphone without connecting.
 
-The first run makes macOS ask for three permissions for **Overlay** itself (not your terminal). Allow them in System Settings > Privacy & Security, then run it again:
+The first run makes macOS ask for three permissions for **Pounce** itself (not your terminal). Allow them in System Settings > Privacy & Security, then run it again:
 
 - **Microphone**, to hear you.
-- **Screen Recording**, to see the screen. The app's own dot and bubble are left out of what the model sees.
+- **Screen Recording**, to see the screen. The cat, bubble and paw are left out of what the model sees.
 - **Accessibility**, to read, press and fill in controls, and to click and type.
 
 Because the app is signed, macOS keeps these permissions across rebuilds.
@@ -34,15 +34,19 @@ Direct actions, tried first:
 | `press` | Presses a button, tab, checkbox or link by its visible text. If the app hides its controls from Accessibility (Blender, games, canvases), it reads the text off the screen and clicks it. `near` picks between repeats |
 | `set_value` | Replaces the text in a field, then reads it back |
 | `run_applescript` | Runs AppleScript and returns its result |
-| `point_at` | Moves the dot to an element by its visible text, with the same screen-reading fallback |
+| `point_at` | Moves the paw to an element by its visible text, with the same screen-reading fallback |
 
 Mouse and keyboard, for apps that draw their own controls (Blender, games, canvases): Claude's computer use actions `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `left_click_drag`, `mouse_move`, `left_mouse_down`, `left_mouse_up`, `cursor_position`, `scroll`, `type`, `key`, `hold_key` and `wait`. `hold_key` and `wait` stop at 10 seconds, and quitting the app lets go of any held key or mouse button.
 
 Reading the screen uses Apple's on-device text recognition (Vision). Its first use in a process takes about 26 seconds to load, then about 0.2 seconds a time, so the app loads it in the background at launch.
 
+## Artwork
+
+The images in `Sources/Pounce/Resources` and `AppIcon.icns` are made from the original artwork by `uv run pounce/scripts/prepare_assets.py <artwork folder>`. It paints out the sitting cat's mouth so the animated mouths can replace it, cuts the 4 by 4 mouth sheet into frames, and prints the positions `PounceView.swift` uses.
+
 ## Test mode
 
-`.build/debug/Overlay --stdin` reads one command per line and answers each with one line, without connecting to Gemini. Coordinates here are screen points.
+`.build/debug/Pounce --stdin` reads one command per line and answers each with one line, without connecting to Gemini. Coordinates here are screen points.
 
 ```
 point_at Send

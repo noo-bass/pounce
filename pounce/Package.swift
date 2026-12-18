@@ -2,8 +2,8 @@
 import PackageDescription
 
 let package = Package(
-    name: "Overlay",
+    name: "Pounce",
     platforms: [.macOS(.v14)],
     // Swift 5 mode: callbacks from URLSession, AVAudioEngine and Accessibility cross threads in ways Swift 6 checking rejects.
-    targets: [.executableTarget(name: "Overlay", swiftSettings: [.swiftLanguageMode(.v5)])]
+    targets: [.executableTarget(name: "Pounce", resources: [.process("Resources")], swiftSettings: [.swiftLanguageMode(.v5)])]
 )

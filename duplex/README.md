@@ -7,7 +7,7 @@
 Put your key in `.env` at the repo root (git ignores it):
 
 ```sh
-swift build --package-path overlay   # the dot and the hands, see overlay/README.md
+swift build --package-path pounce   # the hands, see pounce/README.md
 cp .env.example .env   # then paste your key into .env
 uv run duplex/live.py
 ```

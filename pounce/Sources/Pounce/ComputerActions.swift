@@ -250,7 +250,7 @@ enum ComputerActions {
     // MARK: Screen and input parsing
 
     private static func capture(region: CGRect?, kind: String) -> String {
-        let path = NSTemporaryDirectory() + "overlay-\(kind)-\(Int(Date().timeIntervalSince1970 * 1000)).png"
+        let path = NSTemporaryDirectory() + "pounce-\(kind)-\(Int(Date().timeIntervalSince1970 * 1000)).png"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         var arguments = ["-x"] // no camera sound

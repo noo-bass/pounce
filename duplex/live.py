@@ -39,7 +39,7 @@ SYSTEM_INSTRUCTION = (
     "Each function result starts with ok or error. Never say an action happened until its result says ok; "
     "while you wait, say you are waiting. If a result is an error, say what the error says, word for word."
 )
-OVERLAY_BINARY = Path(__file__).resolve().parent.parent / "overlay/.build/debug/Overlay"
+OVERLAY_BINARY = Path(__file__).resolve().parent.parent / "pounce/.build/debug/Pounce"
 OVERLAY_REPLY_TIMEOUT_SECONDS = 3.0
 COORDINATE_FIELDS = ("coordinate", "start_coordinate")
 
@@ -358,7 +358,7 @@ def main():
     from dotenv import load_dotenv
 
     if not OVERLAY_BINARY.exists():
-        sys.exit("Overlay app not found. Build it with: swift build --package-path overlay")
+        sys.exit("Overlay app not found. Build it with: swift build --package-path pounce")
     load_dotenv()  # finds the .env at the repo root by searching up from this script
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:

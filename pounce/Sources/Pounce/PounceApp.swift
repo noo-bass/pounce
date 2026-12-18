@@ -2,15 +2,40 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Where the dot is and what its bubble says. Positions are screen points from the top-left of the primary screen,
+/// What the cat and paw are doing. Positions are screen points from the top-left of the primary screen,
 /// the same space the Accessibility API reports element positions in.
 @MainActor @Observable
 final class PointerState {
-    var position: CGPoint
-    var bubbleText: String?
+    static let secondsBeforeResting = 5.0
+    private static let secondsPerLetter = 0.07 // about the pace of speech, so the mouth keeps up with the words
+    private static let mostLettersBehind = 30 // drop older letters rather than mouth words long after they were said
+
+    /// Where the paw points. Moving it wakes the cat and makes the paw open briefly where it lands.
+    var position: CGPoint {
+        didSet { wake(); flashOpenPaw() }
+    }
+    private(set) var bubbleText: String?
+    private(set) var mouthShape = PointerState.restingMouth
+    private(set) var isResting = false
+    private(set) var isPawOpen = false
+    private var lettersToMouth: [Character] = []
+    private var lastActivity = Date()
+    private var pawFlash: Task<Void, Never>?
 
     init(position: CGPoint) {
         self.position = position
+        Timer.scheduledTimer(withTimeInterval: Self.secondsPerLetter, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+    }
+
+    /// Shows the model's words so far in this turn; the mouth then shapes each new letter.
+    func say(_ fullText: String) {
+        let alreadyShown = bubbleText ?? ""
+        lettersToMouth += fullText.hasPrefix(alreadyShown) ? Array(fullText.dropFirst(alreadyShown.count)) : Array(fullText)
+        lettersToMouth = Array(lettersToMouth.suffix(Self.mostLettersBehind))
+        bubbleText = fullText
+        wake()
     }
 
     /// One command per line: `point <x> <y>`, `say <text>`, `hide`.
@@ -25,7 +50,7 @@ final class PointerState {
             guard coordinates.count == 2 else { return reportError("point needs an x and a y, e.g. point 400 300") }
             position = CGPoint(x: coordinates[0], y: coordinates[1])
         case "say":
-            bubbleText = argument
+            say(argument)
         case "hide":
             bubbleText = nil
         default:
@@ -33,38 +58,59 @@ final class PointerState {
         }
     }
 
+    private func tick() {
+        if lettersToMouth.isEmpty {
+            mouthShape = Self.restingMouth
+            if !isResting, Date().timeIntervalSince(lastActivity) > Self.secondsBeforeResting {
+                isResting = true
+                bubbleText = nil
+            }
+        } else {
+            mouthShape = Self.mouthShape(for: lettersToMouth.removeFirst())
+        }
+    }
+
+    private func wake() {
+        lastActivity = Date()
+        isResting = false
+    }
+
+    private func flashOpenPaw() {
+        pawFlash?.cancel()
+        pawFlash = Task {
+            try? await Task.sleep(for: .seconds(0.3)) // as the paw's glide to the target finishes
+            guard !Task.isCancelled else { return }
+            isPawOpen = true
+            try? await Task.sleep(for: .seconds(0.3))
+            isPawOpen = false
+        }
+    }
+
+    // MARK: Mouth shapes
+
+    /// Index into the 4 by 4 mouth sheet, read left to right, top to bottom.
+    static let restingMouth = 0
+
+    /// A rough mouth shape for a letter. We only have the text, not the sound, so this is spelling, not phonetics.
+    static func mouthShape(for letter: Character) -> Int {
+        switch letter.lowercased().first ?? " " {
+        case "m", "b", "p": 1 // lips together
+        case "l": 3 // tongue
+        case "f", "v": 6 // teeth on lip
+        case "s", "z", "c", "x", "j": 7 // teeth showing, wide
+        case "t", "d", "n", "k", "g", "h", "r", "y": 2
+        case "a": 10 // wide open
+        case "e": 11
+        case "i": 12
+        case "o": 13 // tall round
+        case "u", "w", "q": 14 // small round
+        case let other where other.isLetter: 5
+        default: restingMouth // spaces and punctuation close the mouth
+        }
+    }
+
     private func reportError(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
-    }
-}
-
-struct PointerView: View {
-    let state: PointerState
-    private let dotSize: CGFloat = 18
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Circle()
-                .fill(Color.accentColor)
-                .overlay(Circle().stroke(.white, lineWidth: 2))
-                .frame(width: dotSize, height: dotSize)
-                .shadow(radius: 3)
-
-            if let text = state.bubbleText {
-                Text(text)
-                    .font(.system(size: 14))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .frame(maxWidth: 320, alignment: .leading)
-                    .transition(.opacity)
-            }
-        }
-        // Centre the dot, not the whole row, on the target point.
-        .offset(x: state.position.x - dotSize / 2, y: state.position.y - dotSize / 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(.spring(duration: 0.35), value: state.position)
-        .animation(.easeOut(duration: 0.15), value: state.bubbleText)
     }
 }
 
@@ -126,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct OverlayApp {
+struct PounceApp {
     @MainActor static let delegate = AppDelegate()
 
     @MainActor static func main() {
@@ -151,7 +197,7 @@ struct OverlayApp {
         panel.level = .screenSaver
         panel.ignoresMouseEvents = true // clicks pass through to the apps underneath
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.contentView = NSHostingView(rootView: PointerView(state: state))
+        panel.contentView = NSHostingView(rootView: PounceView(state: state))
         panel.orderFrontRegardless()
 
         for signalNumber in [SIGINT, SIGTERM] {
@@ -179,7 +225,7 @@ struct OverlayApp {
             exit(1)
         }
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "circle.circle.fill", accessibilityDescription: "Overlay")
+        statusItem.button?.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pounce")
         let menu = NSMenu()
         menu.addItem(withTitle: "Hang up and quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu

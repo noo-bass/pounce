@@ -3,22 +3,24 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.noo-bass.overlay</string>
+    <string>com.noo-bass.pounce</string>
     <key>CFBundleName</key>
-    <string>Overlay</string>
+    <string>Pounce</string>
     <key>CFBundleExecutable</key>
-    <string>Overlay</string>
+    <string>Pounce</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Overlay streams your voice to Gemini so you can talk to it.</string>
+    <string>Pounce streams your voice to Gemini so you can talk to it.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Overlay runs AppleScript when the model asks to control an app through its scripting.</string>
+    <string>Pounce runs AppleScript when the model asks to control an app through its scripting.</string>
 </dict>
 </plist>
