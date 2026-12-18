@@ -17,14 +17,11 @@ import contextlib
 import io
 import os
 import sys
-import threading
 import time
 from datetime import datetime
 
 MODEL = "gemini-live-duplex-1"
 MICROPHONE_RATE = 16_000
-SPEAKER_RATE = 24_000
-PLAYBACK_HEAD_START_SECONDS = 0.15  # buffer this much before speaking, so late network packets don't leave gaps
 MICROPHONE_CHUNK_SECONDS = 0.1  # the docs pace audio in 100 ms chunks
 LONGEST_SCREEN_EDGE = 1280
 JPEG_QUALITY = 80
@@ -52,40 +49,6 @@ def capture_screen_as_jpeg():
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=JPEG_QUALITY)
     return buffer.getvalue()
-
-
-class Speaker:
-    """Plays model audio as it arrives, from a buffer the sound card pulls from."""
-
-    def __init__(self):
-        import sounddevice
-
-        self.pending_audio = bytearray()
-        self.lock = threading.Lock()
-        self.is_waiting_for_head_start = True
-        self.stream = sounddevice.RawOutputStream(
-            samplerate=SPEAKER_RATE,
-            channels=1,
-            dtype="int16",
-            latency="high",  # a bigger sound card buffer survives Python pausing to compress screenshots
-            callback=self._fill,
-        )
-
-    def _fill(self, output, frame_count, time_info, status):
-        head_start_bytes = int(SPEAKER_RATE * PLAYBACK_HEAD_START_SECONDS) * 2  # 2 bytes per 16-bit sample
-        with self.lock:
-            if self.is_waiting_for_head_start and len(self.pending_audio) >= head_start_bytes:
-                self.is_waiting_for_head_start = False
-            size = 0 if self.is_waiting_for_head_start else min(len(output), len(self.pending_audio))
-            if size < len(output):
-                self.is_waiting_for_head_start = True  # ran out: rebuild a head start instead of stuttering
-            output[:size] = self.pending_audio[:size]
-            del self.pending_audio[:size]
-        output[size:] = b"\x00" * (len(output) - size)
-
-    def play(self, pcm_bytes):
-        with self.lock:
-            self.pending_audio.extend(pcm_bytes)
 
 
 def open_microphone(loop, chunks):
@@ -126,17 +89,14 @@ async def stream_screen(session):
         await asyncio.sleep(max(0.0, SECONDS_BETWEEN_FRAMES - (time.monotonic() - started)))
 
 
-async def receive_replies(session, speaker):
+async def receive_replies(session):
     """Returns True if the server asked us to reconnect, False when the interaction is over."""
     speaker_by_transcript = {}
     last_speaker = None
     async for event in session.receive():
         kind = event.event_type
-        if kind == "output.audio.append" and event.data:
-            speaker.play(base64.b64decode(event.data))
-        elif kind == "output.audio.start" and event.mime_type and f"rate={SPEAKER_RATE}" not in event.mime_type:
-            log(f"warning: model audio is {event.mime_type} but the speaker plays {SPEAKER_RATE} Hz")
-        elif kind == "output.transcript.start":
+        # The model always speaks; we ignore its audio and use the text transcript, which also means no echo.
+        if kind == "output.transcript.start":
             speaker_by_transcript[event.transcript_id] = event.source or "model"
         elif kind == "output.transcript.delta" and event.transcription_type != "interim" and event.text:
             current_speaker = speaker_by_transcript.get(event.transcript_id, "?")
@@ -171,8 +131,7 @@ async def run(api_key):
 
     loop = asyncio.get_running_loop()
     microphone_chunks = asyncio.Queue()
-    speaker = Speaker()
-    with open_microphone(loop, microphone_chunks), speaker.stream:
+    with open_microphone(loop, microphone_chunks):
         while True:
             should_reconnect = False
             async with client.aio.interactions.connect(interaction.id, api_version="v1beta") as session:
@@ -182,7 +141,7 @@ async def run(api_key):
                     asyncio.create_task(stream_screen(session)),
                 ]
                 try:
-                    should_reconnect = await receive_replies(session, speaker)
+                    should_reconnect = await receive_replies(session)
                 finally:
                     for task in senders:
                         task.cancel()
