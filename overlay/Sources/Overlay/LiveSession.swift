@@ -43,7 +43,10 @@ final class LiveSession: NSObject, URLSessionWebSocketDelegate {
             "store": false, // required by the duplex model
             "system_instruction": systemInstruction,
             "tools": functions,
-            "generation_config": ["audio_config": ["input_stream": "audio/pcm;rate=\(microphoneRate)"]],
+            "generation_config": [
+                "audio_config": ["input_stream": "audio/pcm;rate=\(microphoneRate)"],
+                "thinking_level": "minimal", // the lowest the API offers; there is no "off"
+            ] as [String: Any],
         ] as [String: Any])
         let (data, response) = try await urlSession.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
