@@ -99,6 +99,28 @@ enum AppActions {
         return "ok clicked the centre of \(first.role) \"\(oneLine(first.label))\" because it could not be pressed directly"
     }
 
+    /// Clicks the element with this number in the frame the model saw last: pressed through Accessibility when it can be,
+    /// otherwise clicked at its centre. Refuses if the page has moved since, rather than click whatever is there now.
+    static func clickElement(_ number: Int, showTarget: (CGPoint) -> Void) -> String {
+        guard let mark = ElementMarks.mark(numbered: number) else {
+            return "error there's no tag \(number) in the latest frame; look again and pick a number you can see"
+        }
+        let name = "\(mark.role) \(mark.label.map { "\"\(oneLine($0))\"" } ?? "(no name)")"
+        guard let now = AccessibilityTree.frame(of: mark.element), now.intersects(mark.frame) else {
+            return "error tag \(number) (\(name)) has moved or gone since that frame; look at the next frame and try again"
+        }
+        let point = centre(mark.frame)
+        showTarget(point)
+        let isTextEntry = ["AXTextField", "AXTextArea", "AXSearchField", "AXSecureTextField", "AXComboBox"].contains(mark.role)
+        if !isTextEntry, AXUIElementPerformAction(mark.element, kAXPressAction as CFString) == .success {
+            return "ok pressed tag \(number), \(name)"
+        }
+        // Text fields need focus from a real click; images and plain boxes often have no press action at all.
+        let click = ComputerActions.perform("left_click", jsonInput: "{\"coordinate\": [\(point.x), \(point.y)]}", showTarget: showTarget)
+        guard click.hasPrefix("ok") else { return click }
+        return "ok clicked tag \(number), \(name)" + (isTextEntry ? "; you can type into it now" : "")
+    }
+
     struct NotFound: Error { let message: String }
 
     /// The reply-ready result of reading the screen for `label`: the best match, plus a note when there were several.

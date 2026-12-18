@@ -109,7 +109,7 @@ enum AccessibilityTree {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func label(of element: AXUIElement) -> String? {
+    static func label(of element: AXUIElement) -> String? {
         stringAttribute(element, kAXTitleAttribute)
             ?? stringAttribute(element, kAXDescriptionAttribute)
             ?? stringAttribute(element, kAXPlaceholderValueAttribute)

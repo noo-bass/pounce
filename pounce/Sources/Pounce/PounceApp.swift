@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import Observation
 import SwiftUI
 
@@ -281,6 +282,32 @@ struct PounceApp {
         exit(0)
     }
 
+    /// Captures the watched screen as the model's frame, with element tags drawn on, and saves it as a PNG.
+    private static func saveMarkedFrame(to path: String) -> String {
+        let display = ActiveDisplay.current()
+        let done = DispatchSemaphore(value: 0)
+        var reply = "error capture timed out"
+        Task.detached {
+            do {
+                let plan = try await ScreenFrames.capturePlan(for: display)
+                let captured = try await SCScreenshotManager.captureImage(contentFilter: plan.filter, configuration: plan.configuration)
+                let started = Date()
+                let marks = ElementMarks.collect(on: display.bounds)
+                let image = ElementMarks.draw(marks, on: captured, display: display.bounds)
+                let seconds = Date().timeIntervalSince(started)
+                let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil)!
+                CGImageDestinationAddImage(destination, image, nil)
+                CGImageDestinationFinalize(destination)
+                reply = "ok \(marks.count) tags in \(String(format: "%.2f", seconds))s on \(display.name), saved to \(path)"
+            } catch {
+                reply = "error \(error.localizedDescription)"
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 10)
+        return reply
+    }
+
     /// Test mode: one command per line, `point_at <label>` or `<function> <json input>` with screen-point coordinates,
     /// each answered with one line. Quits when input ends.
     @MainActor private static func readCommandsFromStandardInput(state: PointerState) {
@@ -293,6 +320,8 @@ struct PounceApp {
                 let ticket = StopRequest.ticket()
                 if verb == "point_at" {
                     actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], positionsOnGrid: false, ticket: ticket, showTarget: showTarget)) }
+                } else if verb == "marked_frame" { // test: save the tagged frame the model would see, e.g. marked_frame /tmp/f.png
+                    actionQueue.async { reply(saveMarkedFrame(to: argument)) }
                 } else if verb == "stop" {
                     StopRequest.stop() // straight away, not queued: the same as pressing Escape twice
                 } else if ["point", "say", "hide"].contains(verb) {

@@ -33,7 +33,9 @@ final class ScreenFrames {
                         streaming = display
                     }
                     guard let plan else { continue }
-                    let image = try await SCScreenshotManager.captureImage(contentFilter: plan.filter, configuration: plan.configuration)
+                    let captured = try await SCScreenshotManager.captureImage(contentFilter: plan.filter, configuration: plan.configuration)
+                    // Numbered tags on everything clickable, for click_element. Only on the model's copy of the frame.
+                    let image = ElementMarks.draw(ElementMarks.collect(on: display.bounds), on: captured, display: display.bounds)
                     if let jpeg = Self.jpeg(image) {
                         ActiveDisplay.watched = display // the model's next positions refer to this screen
                         onFrame(jpeg, CGSize(width: image.width, height: image.height))

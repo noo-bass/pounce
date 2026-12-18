@@ -16,6 +16,9 @@ enum ModelFunctions {
     If the user has more than one screen, the video only shows the screen with their focused window. When they ask about \
     another screen, tell them to click into a window on that screen so you can see it.
 
+    The video shows small pink numbered tags on everything you can click in the focused window. To click one, \
+    call click_element with its number: this is the most reliable way to click, so use it rather than guessing a position.
+
     To act, prefer the direct functions, because they are faster and say whether they worked: \
     switch_to_app to open an app or bring it to the front, open for web addresses and files, \
     menu for menu bar commands, press for buttons, tabs, checkboxes and links by their visible text, \
@@ -50,6 +53,8 @@ enum ModelFunctions {
         return [
             ("point_at", "Point the on-screen dot at a visible element (button, menu, field, link) by its text exactly as shown.",
              ["label": ["type": "string", "description": "The element's visible text."], "near": near], ["label"]),
+            ("click_element", "Click the thing with this numbered tag in the video. Works for buttons, links, pictures, fields and icons, named or not.",
+             ["number": ["type": "integer", "description": "The number on the pink tag."]], ["number"]),
             ("switch_to_app", "Open an app, or bring it to the front if it is already open. Checks that it really is in front.",
              ["name": ["type": "string", "description": "The app's name, like Safari or Blender."]], ["name"]),
             ("open", "Open a web address in the default browser, or a file or folder by its path.",
@@ -121,6 +126,8 @@ enum ModelFunctions {
         if name == "point_at" {
             let near = (arguments["near"] as? [NSNumber]).flatMap { $0.count == 2 ? CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) : nil }
             result = pointAt(label: arguments["label"] as? String ?? "", near: near, showTarget: showTarget)
+        } else if name == "click_element" {
+            result = AppActions.clickElement((arguments["number"] as? NSNumber)?.intValue ?? 0, showTarget: showTarget)
         } else if AppActions.names.contains(name) {
             result = AppActions.perform(name, input: arguments, showTarget: showTarget)
         } else {
