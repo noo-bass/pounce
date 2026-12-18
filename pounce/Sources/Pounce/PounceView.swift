@@ -129,7 +129,7 @@ struct CloudShape: Shape {
 }
 
 /// Colours sampled from the bed artwork by prepare_assets.py.
-private enum Palette {
+enum Palette {
     static let cloud = Color(red: 248 / 255, green: 236 / 255, blue: 232 / 255)
     static let outline = Color(red: 163 / 255, green: 96 / 255, blue: 89 / 255)
 }

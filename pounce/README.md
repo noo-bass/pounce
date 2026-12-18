@@ -12,7 +12,7 @@ pounce/run.sh
 
 That builds `Pounce.app`, signs it with your Apple Development certificate and opens it, with the transcript in your terminal. Hang up from the paw in the menu bar, or press Ctrl+C in the terminal. `pounce/run.sh --check-devices` captures one second of screen and microphone without connecting.
 
-The first run makes macOS ask for three permissions for **Pounce** itself (not your terminal). Allow them in System Settings > Privacy & Security, then run it again:
+On first launch a setup window asks for three permissions for **Pounce** itself (not your terminal), ticks each one off as you allow it, and starts once all three are on. Screen Recording takes effect only after a restart, so the window has a Restart button:
 
 - **Microphone**, to hear you.
 - **Screen Recording**, to see the screen. The cat, bubble and paw are left out of what the model sees.

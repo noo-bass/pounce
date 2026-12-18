@@ -182,7 +182,6 @@ struct PounceApp {
 
         // shortcut: covers the primary screen only, add one panel per NSScreen when we need multiple displays
         guard let screen = NSScreen.screens.first else { fatalError("No screen found") }
-        _ = AccessibilityTree.isTrusted(promptIfNot: true) // asks for the permission once, on first launch
         let state = PointerState(position: CGPoint(x: screen.frame.width / 2, y: screen.frame.height / 2))
 
         let panel = NSPanel(
@@ -224,6 +223,16 @@ struct PounceApp {
             Console.log("GEMINI_API_KEY is not set. Add GEMINI_API_KEY=your-key to .env at the repo root.\n")
             exit(1)
         }
+        let permissions = Permissions()
+        if permissions.allGranted {
+            beginConversation(apiKey: apiKey, state: state)
+        } else {
+            Console.log("waiting for permissions in the setup window")
+            SetupWindow.show(permissions: permissions) { beginConversation(apiKey: apiKey, state: state) }
+        }
+    }
+
+    @MainActor private static func beginConversation(apiKey: String, state: PointerState) {
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "pawprint.fill", accessibilityDescription: "Pounce")
         let menu = NSMenu()
