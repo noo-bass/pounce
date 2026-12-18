@@ -57,7 +57,6 @@ FUNCTIONS = {
         {"label": {"type": "string", "description": "The element's visible text."}},
         ["label"],
     ),
-    "screenshot": ("Save a full screenshot.", {}, []),
     "zoom": (
         "Save a close-up of part of the screen.",
         {"region": {"type": "array", "items": {"type": "number"}, "description": "[x0, y0, x1, y1] in frame pixels: top-left and bottom-right corners."}},
