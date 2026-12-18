@@ -13,6 +13,9 @@ enum ModelFunctions {
 
     Never close, quit or delete anything that may hold unsaved work unless the user names that exact thing.
 
+    If the user has more than one screen, the video only shows the screen with their focused window. When they ask about \
+    another screen, tell them to click into a window on that screen so you can see it.
+
     To act, prefer the direct functions, because they are faster and say whether they worked: \
     switch_to_app to open an app or bring it to the front, open for web addresses and files, \
     menu for menu bar commands, press for buttons, tabs, checkboxes and links by their visible text, \
