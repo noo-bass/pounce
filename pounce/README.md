@@ -1,24 +1,32 @@
 # Pounce
 
-The Mac app. It talks to Google's `gemini-live-duplex-1` directly, with no Python: it streams your microphone and one frame of the screen per second, prints both sides of the conversation in the terminal, has a cat on a cloud bed at the top of the screen say the model's words in a cloud bubble, with its mouth moving as the words arrive, and moves a paw to carry out the model's function calls on your Mac without asking. After 5 quiet seconds the cat lies down.
+The Mac app. It talks to Google's `gemini-live-1` directly, with no Python: it streams your microphone and one frame of the screen per second, has Kibby, a cat on a cloud bed at the top of the screen, say the model's words in a cloud bubble with its mouth moving as the words arrive, and moves a paw to carry out the model's function calls on your Mac without asking. After 5 quiet seconds Kibby lies down.
 
-## Run
+## Install
 
-Put your key in `.env` at the repo root (`cp .env.example .env`, then paste the key), then:
+```bash
+pounce/install.sh
+```
+
+That builds an optimised `Pounce.app`, signs it with your Apple Development certificate, puts it in `/Applications` (or `~/Applications` if that isn't writable) and opens it. After that, open Pounce like any other app.
+
+Every launch shows Kibby's launch screen:
+
+- **Three permissions**, each with an Allow button that turns into a tick: **Microphone** to hear you, **Screen Recording** to see the screen (Kibby, the bubble and the paw are left out of what the model sees), and **Accessibility** to press, click and type. Screen Recording only takes effect after a restart, so the screen has a Restart button for it.
+- **Your Gemini API key**, saved in your login Keychain, never in a file. A key in `.env` or `GEMINI_API_KEY` is copied into the Keychain the first time.
+- **Launch Kibby**, which unlocks once everything is ticked. No Gemini session is used before you press it.
+
+**To say goodbye**, hover over Kibby and click the × at the top-right of the bed: Kibby waves you off and Pounce hangs up and quits. The paw in the menu bar has Stop and Quit too.
+
+The transcript is written to `~/Library/Logs/Pounce/transcript.log`.
+
+## Develop
 
 ```bash
 pounce/run.sh
 ```
 
-That builds `Pounce.app`, signs it with your Apple Development certificate and opens it, with the transcript in your terminal. Hang up from the paw in the menu bar, or press Ctrl+C in the terminal. `pounce/run.sh --check-devices` captures one second of screen and microphone without connecting.
-
-On first launch a setup window asks for three permissions for **Pounce** itself (not your terminal), ticks each one off as you allow it, and starts once all three are on. Screen Recording takes effect only after a restart, so the window has a Restart button:
-
-- **Microphone**, to hear you.
-- **Screen Recording**, to see the screen. The cat, bubble and paw are left out of what the model sees.
-- **Accessibility**, to read, press and fill in controls, and to click and type.
-
-Because the app is signed, macOS keeps these permissions across rebuilds.
+Builds a debug `Pounce.app` in `pounce/.build`, signs it and opens it with the transcript in your terminal. `pounce/run.sh --check-devices` captures one second of screen and microphone without connecting. Because the app is signed with the same certificate either way, macOS keeps its permissions across rebuilds.
 
 ## What the model can do
 

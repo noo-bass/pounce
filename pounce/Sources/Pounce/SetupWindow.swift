@@ -37,22 +37,25 @@ final class Permissions {
     }
 }
 
-/// A floating "set up Pounce" window, shown at launch until every permission is granted.
+/// The launch screen, shown every time Pounce opens: the three permissions, the Gemini key, and a Launch button
+/// that unlocks once everything is ready. `onStart` gets the key to connect with.
 enum SetupWindow {
     @MainActor private static var window: NSWindow?
 
-    @MainActor static func show(permissions: Permissions, onStart: @escaping () -> Void) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 470),
+    @MainActor static func show(permissions: Permissions, onStart: @escaping (String) -> Void) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
                               styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.level = .floating
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SetupView(permissions: permissions) {
+        let content = NSHostingView(rootView: SetupView(permissions: permissions) { key in
             window.close()
-            onStart()
+            onStart(key)
         })
+        window.contentView = content
+        window.setContentSize(content.fittingSize)
         window.center()
         self.window = window
         NSApp.activate()
@@ -73,15 +76,20 @@ enum SetupWindow {
 
 private struct SetupView: View {
     let permissions: Permissions
-    let onStart: () -> Void
+    let onStart: (String) -> Void
+    @State private var savedKey = KeychainKey.read()
+    @State private var typedKey = ""
+    @State private var isChangingKey = false
+    @State private var keyProblem: String?
+    private var keyReady: Bool { savedKey != nil && !isChangingKey }
     private let checkEverySecond = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 16) {
             Artwork.image("cat-sitting").resizable().frame(width: 96, height: 100)
             VStack(spacing: 4) {
-                Text("Let's set up Pounce").font(.system(size: 22, weight: .bold, design: .rounded))
-                Text("Pounce needs three permissions to hear you, see your screen and use your Mac.")
+                Text("Hi, I'm Kibby!").font(.system(size: 22, weight: .bold, design: .rounded))
+                Text("Let me hear you, see your screen and use your Mac, give me your Gemini key, and I'll pounce.")
                     .font(.system(size: 13, design: .rounded)).multilineTextAlignment(.center)
             }
             .foregroundStyle(Palette.outline)
@@ -103,18 +111,64 @@ private struct SetupView: View {
                 }
             }
 
-            Button(action: onStart) {
-                Text("Start Pounce").font(.system(size: 14, weight: .semibold, design: .rounded)).frame(maxWidth: .infinity)
+            keySection
+
+            Button { if let savedKey { onStart(savedKey) } } label: {
+                Text("Launch Kibby").font(.system(size: 14, weight: .semibold, design: .rounded)).frame(maxWidth: .infinity)
             }
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
             .tint(Palette.outline)
-            .disabled(!permissions.allGranted)
+            .disabled(!permissions.allGranted || !keyReady)
+            .keyboardShortcut(.defaultAction)
         }
         .padding(28)
         .frame(width: 440)
         .background(Palette.cloud)
         .onReceive(checkEverySecond) { _ in permissions.refresh() }
+    }
+
+    private var keySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "key.fill").font(.system(size: 16)).frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Gemini API key").font(.system(size: 14, weight: .semibold, design: .rounded))
+                    Text(keyReady ? "Saved in your Keychain" : "Kept in your Keychain, never in a file")
+                        .font(.system(size: 12, design: .rounded)).opacity(0.8)
+                }
+                Spacer()
+                if keyReady {
+                    Button("Change") { isChangingKey = true; typedKey = "" }
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).accessibilityLabel("Saved")
+                }
+            }
+            if !keyReady {
+                HStack {
+                    SecureField("Paste your key", text: $typedKey).textFieldStyle(.roundedBorder).onSubmit(saveKey)
+                    Button("Save", action: saveKey).disabled(typedKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                HStack(spacing: 4) {
+                    Text("No key yet?").opacity(0.8)
+                    Link("Get one from Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                }
+                .font(.system(size: 12, design: .rounded))
+                if let keyProblem { Text(keyProblem).font(.system(size: 12, design: .rounded)).foregroundStyle(.red) }
+            }
+        }
+        .foregroundStyle(Palette.outline)
+        .padding(12)
+        .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func saveKey() {
+        let key = typedKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        guard KeychainKey.save(key) else { keyProblem = "The Keychain refused to save it. Try again?"; return }
+        savedKey = key
+        typedKey = ""
+        isChangingKey = false
+        keyProblem = nil
     }
 
     private func row(_ name: String, why: String, symbol: String, granted: Bool, allow: @escaping () -> Void) -> some View {

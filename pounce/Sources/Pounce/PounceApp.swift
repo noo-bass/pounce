@@ -144,8 +144,10 @@ func reply(_ line: String) {
     FileHandle.standardOutput.write(Data((line + "\n").utf8))
 }
 
-/// GEMINI_API_KEY from the environment, or from the nearest .env above the app (the repo root when run from a checkout).
+/// The Gemini key saved from the launch screen; for development, GEMINI_API_KEY from the environment or the nearest
+/// .env above the app (the repo root when run from a checkout).
 func geminiApiKey() -> String? {
+    if let key = KeychainKey.read() { return key }
     if let key = ProcessInfo.processInfo.environment["GEMINI_API_KEY"], !key.isEmpty { return key }
     var directory = Bundle.main.bundleURL
     while directory.path != "/" {
@@ -202,6 +204,9 @@ struct PounceApp {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = NSHostingView(rootView: PounceView(state: state))
         panel.orderFrontRegardless()
+        let goodbye = KibbyGoodbye(state: state)
+        goodbye.start()
+        delegate.keepAlive.append(goodbye)
 
         for signalNumber in [SIGINT, SIGTERM] {
             signal(signalNumber, SIG_IGN)
@@ -224,17 +229,10 @@ struct PounceApp {
     }
 
     @MainActor private static func startConversation(state: PointerState) {
-        guard let apiKey = geminiApiKey() else {
-            Console.log("GEMINI_API_KEY is not set. Add GEMINI_API_KEY=your-key to .env at the repo root.\n")
-            exit(1)
-        }
-        let permissions = Permissions()
-        if permissions.allGranted {
-            beginConversation(apiKey: apiKey, state: state)
-        } else {
-            Console.log("waiting for permissions in the setup window")
-            SetupWindow.show(permissions: permissions) { beginConversation(apiKey: apiKey, state: state) }
-        }
+        // A .env or GEMINI_API_KEY from development counts as a saved key, so it shows as ready on the launch screen.
+        if KeychainKey.read() == nil, let developmentKey = geminiApiKey() { KeychainKey.save(developmentKey) }
+        Console.log("waiting on the launch screen")
+        SetupWindow.show(permissions: Permissions()) { apiKey in beginConversation(apiKey: apiKey, state: state) }
     }
 
     @MainActor private static func beginConversation(apiKey: String, state: PointerState) {
