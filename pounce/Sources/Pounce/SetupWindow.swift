@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ScreenCaptureKit
 import SwiftUI
 
 /// The three macOS permissions Pounce needs, read live so the setup window can tick them off as they are granted.
@@ -30,17 +31,25 @@ final class Permissions {
     // which leads to the switch that belongs to this copy.
 
     func requestScreenRecording() {
-        forgetPermission("ScreenCapture")
+        forgetPermissionOnce("ScreenCapture")
+        // On recent macOS this call registers the app but shows nothing, and the real prompt only comes from an actual
+        // capture attempt. Open the settings page too, where Pounce is now listed, so there's always a switch to flip.
         _ = CGRequestScreenCaptureAccess()
+        Task.detached { _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
+        openSettings("Privacy_ScreenCapture")
     }
 
     func requestAccessibility() {
-        forgetPermission("Accessibility")
+        forgetPermissionOnce("Accessibility")
         _ = AccessibilityTree.isTrusted(promptIfNot: true)
     }
 
-    private func forgetPermission(_ service: String) {
-        guard let bundleId = Bundle.main.bundleIdentifier,
+    /// Once per launch only. Screen Recording reads as off until Pounce restarts even after it's switched on, so
+    /// forgetting on every press would wipe the switch the user just turned on.
+    private var forgottenThisLaunch: Set<String> = []
+
+    private func forgetPermissionOnce(_ service: String) {
+        guard forgottenThisLaunch.insert(service).inserted, let bundleId = Bundle.main.bundleIdentifier,
               let reset = try? Process.run(URL(fileURLWithPath: "/usr/bin/tccutil"), arguments: ["reset", service, bundleId])
         else { return }
         reset.waitUntilExit()
