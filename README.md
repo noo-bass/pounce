@@ -2,7 +2,7 @@
 
 A learn-with-me build of a realtime computer-use agent for the Mac. You talk to Kibby, a cat who sits on a cloud at the top of your screen. She watches your screen, hears you through the microphone, answers in a speech bubble, and uses your Mac with her own paw: pressing buttons by name, choosing menus, typing, and clicking in the background without taking your mouse pointer.
 
-- `pounce/`: Pounce, the Mac app (Swift). Install it with `pounce/install.sh`, or run a development build with `pounce/run.sh`. See [pounce/README.md](pounce/README.md).
+- `pounce/`: Pounce, the Mac app (Swift). Download it from [Releases](https://github.com/noo-bass/pounce/releases), or build it yourself with `pounce/run.sh`. See [pounce/README.md](pounce/README.md).
 - `duplex/`: the first Python prototype, where this started.
 
 It talks to Google's `gemini-live-1` model. Bring your own Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey); on the free tier, Google may use what you send to improve its products.
