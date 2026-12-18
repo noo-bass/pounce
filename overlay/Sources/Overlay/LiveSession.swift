@@ -3,7 +3,7 @@ import Foundation
 /// One conversation with Gemini's Live Interactions API: created over HTTPS, then streamed over a WebSocket.
 /// Written straight against the wire protocol the google-genai Python SDK speaks, so no SDK is needed.
 final class LiveSession: NSObject, URLSessionWebSocketDelegate {
-    static let model = "gemini-live-duplex-1"
+    static let model = "gemini-3.8-live" // named in the google-genai SDK tests; not yet confirmed for this key
     private static let host = "generativelanguage.googleapis.com"
     private static let apiRevision = "2026-05-20"
 
