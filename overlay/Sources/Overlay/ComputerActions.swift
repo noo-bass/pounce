@@ -157,6 +157,7 @@ enum ComputerActions {
         default: (.leftMouseDown, .leftMouseUp)
         }
         postMouse(.mouseMoved, at: point, button: button)
+        settleHover()
         // A double click is two clicks whose second carries click state 2; apps read that field, not the timing.
         for clickNumber in 1...count {
             postMouse(down, at: point, button: button, clickCount: clickNumber, modifiers: modifiers)
@@ -164,8 +165,15 @@ enum ComputerActions {
         }
     }
 
+    /// Apps that draw their own controls (Blender, many games) only act on a click once they have seen the pointer
+    /// arrive and redrawn the button under it. A click straight after the move is ignored; the same click again works.
+    private static func settleHover() {
+        Thread.sleep(forTimeInterval: 0.08) // about five frames at 60 Hz
+    }
+
     private static func drag(from start: CGPoint, to end: CGPoint, modifiers: CGEventFlags) {
         postMouse(.mouseMoved, at: start, button: .left)
+        settleHover()
         postMouse(.leftMouseDown, at: start, button: .left, modifiers: modifiers)
         let steps = 20 // intermediate moves, because many apps ignore a drag that jumps straight to the end
         for step in 1...steps {
