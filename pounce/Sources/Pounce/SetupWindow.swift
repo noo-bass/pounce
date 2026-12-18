@@ -55,8 +55,21 @@ final class Permissions {
 /// that unlocks once everything is ready. `onStart` gets the key to connect with.
 enum SetupWindow {
     @MainActor private static var window: NSWindow?
+    @MainActor private static var closeObserver: Any?
 
     @MainActor static func show(permissions: Permissions, onStart: @escaping (String) -> Void) {
+        // While this screen is up Pounce is an ordinary app: a Dock icon, Quit Pounce with cmd+Q, and closing the window
+        // quits. Otherwise there is no way to quit it here (no Dock icon, and the menu bar paw only appears after Launch).
+        NSApp.setActivationPolicy(.regular)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit \(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Pounce")",
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appMenuItem = NSMenuItem()
+        appMenuItem.submenu = appMenu
+        NSApp.mainMenu = NSMenu()
+        NSApp.mainMenu?.addItem(appMenuItem)
+        var launched = false
+
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
                               styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
@@ -65,9 +78,14 @@ enum SetupWindow {
         window.level = .normal // macOS's permission prompts and System Settings must be able to come in front of it
         window.isReleasedWhenClosed = false
         let content = NSHostingView(rootView: SetupView(permissions: permissions) { key in
+            launched = true
             window.close()
+            NSApp.setActivationPolicy(.accessory) // from here Kibby and the menu bar paw are the way back in and out
             onStart(key)
         })
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            if !launched { NSApp.terminate(nil) } // closing the launch screen without launching means "not now"
+        }
         window.contentView = content
         window.setContentSize(content.fittingSize)
         window.center()
