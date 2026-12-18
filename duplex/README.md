@@ -4,8 +4,10 @@
 
 ## Run
 
+Put your key in `.env` at the repo root (git ignores it):
+
 ```sh
-export GEMINI_API_KEY=...
+cp .env.example .env   # then paste your key into .env
 uv run duplex/live.py
 ```
 

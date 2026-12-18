@@ -6,6 +6,7 @@
 #     "numpy",
 #     "mss",
 #     "pillow",
+#     "python-dotenv",
 # ]
 # ///
 """Talk to gemini-live-duplex-1 while it hears the microphone and watches the screen."""
@@ -188,9 +189,12 @@ def main():
     if "--check-devices" in sys.argv:
         check_devices()
         return
+    from dotenv import load_dotenv
+
+    load_dotenv()  # finds the .env at the repo root by searching up from this script
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        sys.exit("GEMINI_API_KEY is not set. Run: export GEMINI_API_KEY=your-key")
+        sys.exit("GEMINI_API_KEY is not set. Add GEMINI_API_KEY=your-key to .env at the repo root.")
     try:
         asyncio.run(run(api_key))
     except KeyboardInterrupt:
