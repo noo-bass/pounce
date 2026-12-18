@@ -24,6 +24,7 @@ from datetime import datetime
 MODEL = "gemini-live-duplex-1"
 MICROPHONE_RATE = 16_000
 SPEAKER_RATE = 24_000
+PLAYBACK_HEAD_START_SECONDS = 0.15  # buffer this much before speaking, so late network packets don't leave gaps
 MICROPHONE_CHUNK_SECONDS = 0.1  # the docs pace audio in 100 ms chunks
 LONGEST_SCREEN_EDGE = 1280
 JPEG_QUALITY = 80
@@ -35,7 +36,8 @@ SYSTEM_INSTRUCTION = (
 
 
 def log(text):
-    print(f"[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] {text}", flush=True)
+    # Starts a new line and leaves it open, so streamed transcript words can follow on the same line.
+    print(f"\n[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] {text}", end="", flush=True)
 
 
 def capture_screen_as_jpeg():
@@ -60,13 +62,23 @@ class Speaker:
 
         self.pending_audio = bytearray()
         self.lock = threading.Lock()
+        self.is_waiting_for_head_start = True
         self.stream = sounddevice.RawOutputStream(
-            samplerate=SPEAKER_RATE, channels=1, dtype="int16", callback=self._fill
+            samplerate=SPEAKER_RATE,
+            channels=1,
+            dtype="int16",
+            latency="high",  # a bigger sound card buffer survives Python pausing to compress screenshots
+            callback=self._fill,
         )
 
     def _fill(self, output, frame_count, time_info, status):
+        head_start_bytes = int(SPEAKER_RATE * PLAYBACK_HEAD_START_SECONDS) * 2  # 2 bytes per 16-bit sample
         with self.lock:
-            size = min(len(output), len(self.pending_audio))
+            if self.is_waiting_for_head_start and len(self.pending_audio) >= head_start_bytes:
+                self.is_waiting_for_head_start = False
+            size = 0 if self.is_waiting_for_head_start else min(len(output), len(self.pending_audio))
+            if size < len(output):
+                self.is_waiting_for_head_start = True  # ran out: rebuild a head start instead of stuttering
             output[:size] = self.pending_audio[:size]
             del self.pending_audio[:size]
         output[size:] = b"\x00" * (len(output) - size)
@@ -117,14 +129,21 @@ async def stream_screen(session):
 async def receive_replies(session, speaker):
     """Returns True if the server asked us to reconnect, False when the interaction is over."""
     speaker_by_transcript = {}
+    last_speaker = None
     async for event in session.receive():
         kind = event.event_type
         if kind == "output.audio.append" and event.data:
             speaker.play(base64.b64decode(event.data))
+        elif kind == "output.audio.start" and event.mime_type and f"rate={SPEAKER_RATE}" not in event.mime_type:
+            log(f"warning: model audio is {event.mime_type} but the speaker plays {SPEAKER_RATE} Hz")
         elif kind == "output.transcript.start":
             speaker_by_transcript[event.transcript_id] = event.source or "model"
         elif kind == "output.transcript.delta" and event.transcription_type != "interim" and event.text:
-            log(f"{speaker_by_transcript.get(event.transcript_id, '?')}: {event.text}")
+            current_speaker = speaker_by_transcript.get(event.transcript_id, "?")
+            if current_speaker != last_speaker:
+                log(f"{current_speaker}:")
+                last_speaker = current_speaker
+            print(event.text, end="", flush=True)
         elif kind == "interaction.requires_reconnection":
             log("server asked us to reconnect")
             return True
@@ -188,6 +207,7 @@ def check_devices():
 def main():
     if "--check-devices" in sys.argv:
         check_devices()
+        print()
         return
     from dotenv import load_dotenv
 
@@ -199,6 +219,7 @@ def main():
         asyncio.run(run(api_key))
     except KeyboardInterrupt:
         log("hung up")
+    print()
 
 
 if __name__ == "__main__":
