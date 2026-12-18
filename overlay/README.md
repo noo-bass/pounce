@@ -1,22 +1,56 @@
 # overlay
 
-A floating dot above every window, with an optional text bubble, and the hands of the agent: it finds on-screen elements through the Accessibility API and performs Claude's 17 computer use actions with synthetic mouse and keyboard events. Clicks pass straight through the dot itself.
+The Mac app. It talks to Google's `gemini-live-duplex-1` directly, with no Python: it streams your microphone and one frame of the screen per second, prints both sides of the conversation in the terminal, shows the model's words in a bubble next to a floating dot, and carries out the model's function calls on your Mac without asking.
+
+## Run
+
+Put your key in `.env` at the repo root (`cp .env.example .env`, then paste the key), then:
 
 ```bash
-cd overlay && swift run
+overlay/run.sh
 ```
 
-macOS asks for **Accessibility** permission for your terminal (to read buttons and to click and type) and **Screen Recording** (for `screenshot` and `zoom`).
+That builds `Overlay.app`, signs it with your Apple Development certificate and opens it, with the transcript in your terminal. Hang up from the dot in the menu bar, or press Ctrl+C in the terminal. `overlay/run.sh --check-devices` captures one second of screen and microphone without connecting.
 
-Type commands, one per line. All positions are screen points from the top-left of the primary screen.
+The first run makes macOS ask for three permissions for **Overlay** itself (not your terminal). Allow them in System Settings > Privacy & Security, then run it again:
 
-| Command | Reply on stdout |
+- **Microphone**, to hear you.
+- **Screen Recording**, to see the screen. The app's own dot and bubble are left out of what the model sees.
+- **Accessibility**, to read, press and fill in controls, and to click and type.
+
+Because the app is signed, macOS keeps these permissions across rebuilds.
+
+## What the model can do
+
+Every reply starts with `ok` or `error` and ends with the app and window now in front, so the model knows what happened without waiting for the next frame.
+
+Direct actions, tried first:
+
+| Function | What it does |
 |---|---|
-| `point 400 300` | none |
-| `say Hello` / `hide` | none |
-| `point_at Send` | `pointed <role> "<label>" at <x> <y>`, or `not_found ...` listing visible labels |
-| `<action> <json input>`, e.g. `left_click {"coordinate": [400, 300]}` | `ok ...` or `error ...` |
+| `switch_to_app` | Opens an app or brings it to the front, then checks that it really is in front |
+| `open` | Opens a web address or a file path |
+| `menu` | Chooses a menu bar command by its titles, like `File > Export > PDF` |
+| `press` | Presses a button, tab, checkbox or link by its visible text; clicks its centre if it cannot be pressed |
+| `set_value` | Replaces the text in a field, then reads it back |
+| `run_applescript` | Runs AppleScript and returns its result |
+| `point_at` | Moves the dot to an element by its visible text |
 
-Actions use Claude's computer use names and inputs: `screenshot`, `zoom`, `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `left_click_drag`, `mouse_move`, `left_mouse_down`, `left_mouse_up`, `cursor_position`, `scroll`, `type`, `key`, `hold_key`, `wait`. Shortcuts use `cmd` for Command, e.g. `key {"text": "cmd+s"}`.
+Mouse and keyboard, for apps that draw their own controls (Blender, games, canvases): Claude's computer use actions `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `left_click_drag`, `mouse_move`, `left_mouse_down`, `left_mouse_up`, `cursor_position`, `scroll`, `type`, `key`, `hold_key` and `wait`. `hold_key` and `wait` stop at 10 seconds, and quitting the app lets go of any held key or mouse button.
 
-Every `point_at` and action gets exactly one reply line, in order. Any program can drive it through standard input; it quits when that input closes.
+## Test mode
+
+`.build/debug/Overlay --stdin` reads one command per line and answers each with one line, without connecting to Gemini. Coordinates here are screen points.
+
+```
+point_at Send
+press {"label": "Save"}
+left_click {"coordinate": [400, 300]}
+point 400 300
+say Hello
+```
+
+## Limits and cost
+
+- The docs list the free tier at 5 sessions per day, so do not start sessions casually. Google's example repo says Live Interactions need a paid-tier key; if the free key is refused, that is why.
+- Duplex is billed by the minute while connected (from about $0.105 per minute for audio plus video). Hang up when you are done.
