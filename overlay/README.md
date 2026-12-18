@@ -31,12 +31,14 @@ Direct actions, tried first:
 | `switch_to_app` | Opens an app or brings it to the front, then checks that it really is in front |
 | `open` | Opens a web address or a file path |
 | `menu` | Chooses a menu bar command by its titles, like `File > Export > PDF` |
-| `press` | Presses a button, tab, checkbox or link by its visible text; clicks its centre if it cannot be pressed |
+| `press` | Presses a button, tab, checkbox or link by its visible text. If the app hides its controls from Accessibility (Blender, games, canvases), it reads the text off the screen and clicks it. `near` picks between repeats |
 | `set_value` | Replaces the text in a field, then reads it back |
 | `run_applescript` | Runs AppleScript and returns its result |
-| `point_at` | Moves the dot to an element by its visible text |
+| `point_at` | Moves the dot to an element by its visible text, with the same screen-reading fallback |
 
 Mouse and keyboard, for apps that draw their own controls (Blender, games, canvases): Claude's computer use actions `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `left_click_drag`, `mouse_move`, `left_mouse_down`, `left_mouse_up`, `cursor_position`, `scroll`, `type`, `key`, `hold_key` and `wait`. `hold_key` and `wait` stop at 10 seconds, and quitting the app lets go of any held key or mouse button.
+
+Reading the screen uses Apple's on-device text recognition (Vision). Its first use in a process takes about 26 seconds to load, then about 0.2 seconds a time, so the app loads it in the background at launch.
 
 ## Test mode
 

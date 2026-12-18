@@ -76,6 +76,12 @@ enum AccessibilityTree {
         return exact + elements.filter { $0.label.lowercased() != wanted && $0.label.lowercased().contains(wanted) }
     }
 
+    /// Closest to `near` first when the model gave a rough position; otherwise the order is kept.
+    static func closestFirst<Item>(_ items: [Item], near: CGPoint?, frame: (Item) -> CGRect) -> [Item] {
+        guard let near else { return items }
+        return items.sorted { hypot(frame($0).midX - near.x, frame($0).midY - near.y) < hypot(frame($1).midX - near.x, frame($1).midY - near.y) }
+    }
+
     static func bestMatch(for query: String, in elements: [LabelledElement]) -> LabelledElement? {
         matches(for: query, in: elements).first
     }

@@ -17,7 +17,7 @@ enum AppActions {
             return switchToApp(named: app)
         case "press":
             guard let label = input["label"] as? String else { return "error press needs label" }
-            return press(label: label, showTarget: showTarget)
+            return press(label: label, near: point(input["near"]), showTarget: showTarget)
         case "set_value":
             guard let text = input["text"] as? String else { return "error set_value needs text" }
             return setValue(text, fieldLabel: input["label"] as? String, showTarget: showTarget)
@@ -73,10 +73,20 @@ enum AppActions {
 
     // MARK: Controls
 
-    private static func press(label: String, showTarget: (CGPoint) -> Void) -> String {
+    private static func press(label: String, near: CGPoint?, showTarget: (CGPoint) -> Void) -> String {
         let elements = AccessibilityTree.labelledElements()
-        let candidates = AccessibilityTree.matches(for: label, in: elements)
-        guard let first = candidates.first else { return AccessibilityTree.notFoundReply(label, elements: elements) }
+        let candidates = AccessibilityTree.closestFirst(AccessibilityTree.matches(for: label, in: elements), near: near, frame: \.frame)
+        guard let first = candidates.first else {
+            // Nothing in Accessibility (Blender, games, canvases): find the words on screen and click them.
+            switch findOnScreen(label, near: near, elements: elements) {
+            case .failure(let reply): return reply.message
+            case .success(let found):
+                let point = centre(found.match.frame)
+                let click = ComputerActions.perform("left_click", jsonInput: "{\"coordinate\": [\(point.x), \(point.y)]}", showTarget: showTarget)
+                guard click.hasPrefix("ok") else { return click }
+                return "ok clicked the text \"\(oneLine(found.match.text))\" read off the screen\(found.note)"
+            }
+        }
         // Text labels often come before the button they describe, so try the next few matches when one cannot be pressed.
         for candidate in candidates.prefix(5) where AXUIElementPerformAction(candidate.element, kAXPressAction as CFString) == .success {
             showTarget(centre(candidate.frame))
@@ -87,6 +97,29 @@ enum AppActions {
         let click = ComputerActions.perform("left_click", jsonInput: "{\"coordinate\": [\(point.x), \(point.y)]}", showTarget: showTarget)
         guard click.hasPrefix("ok") else { return click }
         return "ok clicked the centre of \(first.role) \"\(oneLine(first.label))\" because it could not be pressed directly"
+    }
+
+    struct NotFound: Error { let message: String }
+
+    /// The reply-ready result of reading the screen for `label`: the best match, plus a note when there were several.
+    static func findOnScreen(_ label: String, near: CGPoint?, elements: [LabelledElement]) -> Result<(match: ScreenText.Match, note: String), NotFound> {
+        let notFound = AccessibilityTree.notFoundReply(label, elements: elements)
+        switch ScreenText.find(label) {
+        case .failure(let error):
+            return .failure(NotFound(message: "\(notFound). Reading the screen failed: \(error.localizedDescription)"))
+        case .success(let matches):
+            let ordered = AccessibilityTree.closestFirst(matches, near: near, frame: \.frame)
+            guard let best = ordered.first else {
+                return .failure(NotFound(message: "\(notFound). No text \"\(oneLine(label))\" on screen either"))
+            }
+            let note = ordered.count > 1 && near == nil ? " (1 of \(ordered.count) on screen; give near to pick another)" : ""
+            return .success((best, note))
+        }
+    }
+
+    private static func point(_ value: Any?) -> CGPoint? {
+        guard let numbers = value as? [NSNumber], numbers.count == 2 else { return nil }
+        return CGPoint(x: numbers[0].doubleValue, y: numbers[1].doubleValue)
     }
 
     private static func setValue(_ text: String, fieldLabel: String?, showTarget: (CGPoint) -> Void) -> String {

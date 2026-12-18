@@ -13,8 +13,8 @@ enum ModelFunctions {
     switch_to_app to open an app or bring it to the front, open for web addresses and files, \
     menu for menu bar commands, press for buttons, tabs, checkboxes and links by their visible text, \
     set_value to fill in a text field, and run_applescript for apps that support AppleScript. \
-    Use the mouse and keyboard functions only when those cannot reach what you need, \
-    for example inside apps that draw their own controls, like Blender, games or canvases. \
+    press works on any visible text in any app, so use it for menus and buttons everywhere, Blender included. \
+    Use mouse coordinates only for things with no text, like icons or a spot on a canvas. \
     Mouse coordinates are pixels in the video frame, from its top-left corner. Shortcuts on this Mac use cmd, like cmd+c.
 
     Every function result starts with ok or error, and ends with the app and window that are now in front. \
@@ -28,6 +28,10 @@ enum ModelFunctions {
         "description": "Optional modifier keys to hold: shift, ctrl, alt, cmd, or a +-joined combo like cmd+shift.",
     ]
     private static let string: [String: Any] = ["type": "string"]
+    private static let near: [String: Any] = [
+        "type": "array", "items": ["type": "number"],
+        "description": "Optional rough [x, y] in video frame pixels, to choose between several matches.",
+    ]
 
     /// (name, description, properties, required). Mouse and keyboard names and inputs match Claude's computer use toolset.
     private static let table: [(String, String, [String: Any], [String])] = {
@@ -35,15 +39,16 @@ enum ModelFunctions {
         let click: [String: Any] = ["coordinate": point, "text": modifiers]
         return [
             ("point_at", "Point the on-screen dot at a visible element (button, menu, field, link) by its text exactly as shown.",
-             ["label": ["type": "string", "description": "The element's visible text."]], ["label"]),
+             ["label": ["type": "string", "description": "The element's visible text."], "near": near], ["label"]),
             ("switch_to_app", "Open an app, or bring it to the front if it is already open. Checks that it really is in front.",
              ["name": ["type": "string", "description": "The app's name, like Safari or Blender."]], ["name"]),
             ("open", "Open a web address in the default browser, or a file or folder by its path.",
              ["target": ["type": "string", "description": "A web address like https://example.com, or a path like ~/Desktop/notes.txt."]], ["target"]),
             ("menu", "Choose a menu bar command in the front app.",
              ["path": ["type": "string", "description": "Menu titles joined by >, like \"File > Export > PDF\"."]], ["path"]),
-            ("press", "Press a button, tab, checkbox, link or other control in the front app by its visible text, without moving the mouse.",
-             ["label": ["type": "string", "description": "The control's visible text."]], ["label"]),
+            ("press", "Press a button, tab, checkbox, link, menu or other control by its visible text. Works in any app, "
+                + "including ones that draw their own controls like Blender: if the app hides its controls, the text is found on screen and clicked.",
+             ["label": ["type": "string", "description": "The control's visible text."], "near": near], ["label"]),
             ("set_value", "Replace the text in a text field of the front app, then read it back to check.",
              ["text": string, "label": ["type": "string", "description": "The field's visible text or placeholder. Leave out to use the field that has keyboard focus."]],
              ["text"]),
@@ -91,7 +96,7 @@ enum ModelFunctions {
         var arguments = arguments
         if let frameSize {
             let screenSize = CGDisplayBounds(CGMainDisplayID()).size
-            for field in ["coordinate", "start_coordinate"] {
+            for field in ["coordinate", "start_coordinate", "near"] {
                 guard let values = arguments[field] as? [NSNumber], values.count == 2 else { continue }
                 arguments[field] = [values[0].doubleValue * screenSize.width / frameSize.width,
                                     values[1].doubleValue * screenSize.height / frameSize.height]
@@ -99,7 +104,8 @@ enum ModelFunctions {
         }
         let result: String
         if name == "point_at" {
-            result = pointAt(label: arguments["label"] as? String ?? "", showTarget: showTarget)
+            let near = (arguments["near"] as? [NSNumber]).flatMap { $0.count == 2 ? CGPoint(x: $0[0].doubleValue, y: $0[1].doubleValue) : nil }
+            result = pointAt(label: arguments["label"] as? String ?? "", near: near, showTarget: showTarget)
         } else if AppActions.names.contains(name) {
             result = AppActions.perform(name, input: arguments, showTarget: showTarget)
         } else {

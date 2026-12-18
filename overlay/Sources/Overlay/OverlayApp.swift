@@ -69,13 +69,19 @@ struct PointerView: View {
 }
 
 /// Handles `point_at <label>`: finds the element, moves the dot to its centre, and returns one reply line.
-func pointAt(label query: String, showTarget: (CGPoint) -> Void) -> String {
+func pointAt(label query: String, near: CGPoint?, showTarget: (CGPoint) -> Void) -> String {
     guard AccessibilityTree.isTrusted(promptIfNot: false) else {
         return "error accessibility permission not granted: allow this app in System Settings > Privacy & Security > Accessibility"
     }
     let elements = AccessibilityTree.labelledElements()
-    guard let match = AccessibilityTree.bestMatch(for: query, in: elements) else {
-        return AccessibilityTree.notFoundReply(query, elements: elements)
+    guard let match = AccessibilityTree.closestFirst(AccessibilityTree.matches(for: query, in: elements), near: near, frame: \.frame).first else {
+        switch AppActions.findOnScreen(query, near: near, elements: elements) {
+        case .failure(let reply): return reply.message
+        case .success(let found):
+            let centre = CGPoint(x: found.match.frame.midX, y: found.match.frame.midY)
+            showTarget(centre)
+            return "pointed at the text \"\(oneLine(found.match.text))\" read off the screen, at \(Int(centre.x)) \(Int(centre.y))\(found.note)"
+        }
     }
     let centre = CGPoint(x: match.frame.midX, y: match.frame.midY)
     showTarget(centre)
@@ -156,6 +162,7 @@ struct OverlayApp {
             delegate.keepAlive.append(source)
         }
 
+        if !CommandLine.arguments.contains("--check-devices") { ScreenText.warmUp() }
         if CommandLine.arguments.contains("--stdin") {
             readCommandsFromStandardInput(state: state)
         } else if CommandLine.arguments.contains("--check-devices") {
