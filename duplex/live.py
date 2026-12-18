@@ -41,7 +41,7 @@ SYSTEM_INSTRUCTION = (
 )
 OVERLAY_BINARY = Path(__file__).resolve().parent.parent / "overlay/.build/debug/Overlay"
 OVERLAY_REPLY_TIMEOUT_SECONDS = 3.0
-COORDINATE_FIELDS = ("coordinate", "start_coordinate", "region")
+COORDINATE_FIELDS = ("coordinate", "start_coordinate")
 
 POINT = {"type": "array", "items": {"type": "number"}, "description": "[x, y] in frame pixels."}
 MODIFIERS = {
@@ -56,11 +56,6 @@ FUNCTIONS = {
         "Use the element's text exactly as it appears on screen.",
         {"label": {"type": "string", "description": "The element's visible text."}},
         ["label"],
-    ),
-    "zoom": (
-        "Save a close-up of part of the screen.",
-        {"region": {"type": "array", "items": {"type": "number"}, "description": "[x0, y0, x1, y1] in frame pixels: top-left and bottom-right corners."}},
-        ["region"],
     ),
     "left_click": ("Left click. " + CLICK[0], CLICK[1], CLICK[2]),
     "right_click": ("Right click. " + CLICK[0], CLICK[1], CLICK[2]),

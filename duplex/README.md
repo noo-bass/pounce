@@ -14,7 +14,7 @@ uv run duplex/live.py
 
 The model can point the dot at things (`point_at`) and use Claude's 17 computer use actions (click, type, key, scroll, drag and so on), which the overlay carries out on your real Mac. Actions run straight away, without asking; press Ctrl+C in the terminal to hang up and stop them. Every call and reply is logged with a timestamp.
 
-The model has no `screenshot` function: it sees the screen through the 1 frame per second stream, and offering screenshots made it act like a screenshot-loop agent instead. `zoom` only saves a file for now.
+The model has no `screenshot` or `zoom` function: it sees the screen through the 1 frame per second stream, and offering those made it act like a screenshot-loop agent instead. The overlay still supports both.
 
 Press Ctrl+C to hang up. To test the microphone and screen capture without connecting, run `uv run duplex/live.py --check-devices`.
 
