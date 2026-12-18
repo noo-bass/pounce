@@ -66,8 +66,21 @@ enum SetupWindow {
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appMenuItem = NSMenuItem()
         appMenuItem.submenu = appMenu
+        // cmd+V, cmd+C, cmd+X and cmd+A reach a text field only through an Edit menu that has them: without it,
+        // pasting the Gemini key does nothing.
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editMenuItem = NSMenuItem()
+        editMenuItem.submenu = editMenu
         NSApp.mainMenu = NSMenu()
         NSApp.mainMenu?.addItem(appMenuItem)
+        NSApp.mainMenu?.addItem(editMenuItem)
         var launched = false
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
