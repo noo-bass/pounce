@@ -1,0 +1,236 @@
+import AppKit
+import ApplicationServices
+
+/// Actions that go through apps' own controls (Accessibility, Launch Services, AppleScript) instead of the mouse.
+/// They name things the way a person would ("the Save button", "File > Export") and check that they worked.
+/// Each returns one reply line starting with ok or error.
+enum AppActions {
+    static let names: Set<String> = ["switch_to_app", "press", "set_value", "menu", "open", "run_applescript"]
+
+    static func perform(_ name: String, input: [String: Any], showTarget: (CGPoint) -> Void) -> String {
+        guard AccessibilityTree.isTrusted(promptIfNot: false) else {
+            return "error accessibility permission not granted: allow this app in System Settings > Privacy & Security > Accessibility"
+        }
+        switch name {
+        case "switch_to_app":
+            guard let app = input["name"] as? String, !app.isEmpty else { return "error switch_to_app needs name" }
+            return switchToApp(named: app)
+        case "press":
+            guard let label = input["label"] as? String else { return "error press needs label" }
+            return press(label: label, showTarget: showTarget)
+        case "set_value":
+            guard let text = input["text"] as? String else { return "error set_value needs text" }
+            return setValue(text, fieldLabel: input["label"] as? String, showTarget: showTarget)
+        case "menu":
+            guard let path = input["path"] as? String else { return "error menu needs path" }
+            return chooseMenuItem(path: path)
+        case "open":
+            guard let target = input["target"] as? String else { return "error open needs target" }
+            return open(target)
+        case "run_applescript":
+            guard let script = input["script"] as? String else { return "error run_applescript needs script" }
+            return runAppleScript(script)
+        default:
+            return "error unknown action: \(name)"
+        }
+    }
+
+    // MARK: Apps
+
+    private static func switchToApp(named name: String) -> String {
+        let wanted = name.lowercased()
+        let runningApps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        let alreadyRunning = runningApps.first { $0.localizedName?.lowercased() == wanted }
+            ?? runningApps.first { $0.localizedName?.lowercased().contains(wanted) == true }
+
+        // `open -a` finds apps by name, launches them if needed, and reopens a window if all were closed.
+        // Launch Services is used because macOS 14 may ignore activate() from an app that is not itself in front.
+        let opener = runProcess("/usr/bin/open", ["-a", alreadyRunning?.bundleURL?.path ?? name], timeoutSeconds: 10)
+        if alreadyRunning == nil, opener.status != 0 {
+            let names = runningApps.compactMap(\.localizedName).joined(separator: ", ")
+            return "error no app called \"\(oneLine(name))\" found. Running apps: \(names)"
+        }
+        // Launching can take a while (Blender takes several seconds), so wait for it to come to the front.
+        if waitUntilFrontmost(wanted, seconds: 10) { return "ok switched to \(name)" }
+
+        // Fallback: ask the app itself, through Accessibility, to come to the front.
+        if let app = alreadyRunning ?? NSWorkspace.shared.runningApplications.first(where: { $0.localizedName?.lowercased().contains(wanted) == true }) {
+            AXUIElementSetAttributeValue(AccessibilityTree.appElement(app), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            app.activate()
+            if waitUntilFrontmost(wanted, seconds: 2) { return "ok switched to \(name)" }
+        }
+        return "error \(name) did not come to the front"
+    }
+
+    private static func waitUntilFrontmost(_ lowercasedName: String, seconds: Double) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if AccessibilityTree.frontmostApp()?.localizedName?.lowercased().contains(lowercasedName) == true { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return false
+    }
+
+    // MARK: Controls
+
+    private static func press(label: String, showTarget: (CGPoint) -> Void) -> String {
+        let elements = AccessibilityTree.labelledElements()
+        let candidates = AccessibilityTree.matches(for: label, in: elements)
+        guard let first = candidates.first else { return AccessibilityTree.notFoundReply(label, elements: elements) }
+        // Text labels often come before the button they describe, so try the next few matches when one cannot be pressed.
+        for candidate in candidates.prefix(5) where AXUIElementPerformAction(candidate.element, kAXPressAction as CFString) == .success {
+            showTarget(centre(candidate.frame))
+            return "ok pressed \(candidate.role) \"\(oneLine(candidate.label))\""
+        }
+        // Nothing pressable through Accessibility (some web pages and custom views): click its centre instead.
+        let point = centre(first.frame)
+        let click = ComputerActions.perform("left_click", jsonInput: "{\"coordinate\": [\(point.x), \(point.y)]}", showTarget: showTarget)
+        guard click.hasPrefix("ok") else { return click }
+        return "ok clicked the centre of \(first.role) \"\(oneLine(first.label))\" because it could not be pressed directly"
+    }
+
+    private static func setValue(_ text: String, fieldLabel: String?, showTarget: (CGPoint) -> Void) -> String {
+        let field: AXUIElement
+        let fieldName: String
+        if let fieldLabel, !fieldLabel.isEmpty {
+            let elements = AccessibilityTree.labelledElements()
+            let matches = AccessibilityTree.matches(for: fieldLabel, in: elements)
+            guard !matches.isEmpty else { return AccessibilityTree.notFoundReply(fieldLabel, elements: elements) }
+            guard let editable = matches.first(where: { isValueSettable($0.element) }) else {
+                return "error \"\(oneLine(fieldLabel))\" is not an editable field; click it and use type instead"
+            }
+            showTarget(centre(editable.frame))
+            field = editable.element
+            fieldName = "\(editable.role) \"\(oneLine(editable.label))\""
+        } else {
+            guard let app = AccessibilityTree.frontmostApp(),
+                  let focused = AccessibilityTree.attribute(AccessibilityTree.appElement(app), kAXFocusedUIElementAttribute)
+            else { return "error no field has keyboard focus; give a label" }
+            field = focused as! AXUIElement
+            // Only text: a file list or slider can also accept a value, and setting one of those by accident does damage.
+            let role = AccessibilityTree.stringAttribute(field, kAXRoleAttribute) ?? "unknown"
+            guard textRoles.contains(role), isValueSettable(field) else {
+                return "error the focused element is a \(role), not a text field; give a label or click the field first"
+            }
+            fieldName = "the focused \(role)"
+        }
+        AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let outcome = AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString)
+        guard outcome == .success else {
+            return "error could not set \(fieldName) (Accessibility error \(outcome.rawValue)); click it and use type instead"
+        }
+        // Read it back: some fields accept the call and then ignore it.
+        let now = AccessibilityTree.stringAttribute(field, kAXValueAttribute) ?? ""
+        guard now == text.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return "error set \(fieldName) but it now reads \"\(oneLine(now))\"; click it and use type instead"
+        }
+        return "ok set \(fieldName) to \"\(oneLine(text))\""
+    }
+
+    private static let textRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+
+    private static func isValueSettable(_ element: AXUIElement) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success && settable.boolValue
+    }
+
+    // MARK: Menus
+
+    /// Walks the front app's menu bar by title, e.g. "File > Export > PDF", and presses the last item.
+    private static func chooseMenuItem(path: String) -> String {
+        let titles = path.split(separator: ">").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !titles.isEmpty else { return "error menu needs a path like \"File > Save\"" }
+        guard let app = AccessibilityTree.frontmostApp(),
+              let menuBar = AccessibilityTree.attribute(AccessibilityTree.appElement(app), kAXMenuBarAttribute)
+        else { return "error the front app has no menu bar" }
+
+        var container = menuBar as! AXUIElement
+        for (depth, title) in titles.enumerated() {
+            var items = AccessibilityTree.children(of: container)
+            guard let item = menuItem(titled: title, in: items) else {
+                let available = items.compactMap { AccessibilityTree.stringAttribute($0, kAXTitleAttribute) }
+                return "error no menu item \"\(oneLine(title))\". Items here: \(available.joined(separator: " | "))"
+            }
+            if (AccessibilityTree.attribute(item, kAXEnabledAttribute) as? Bool) == false {
+                return "error \"\(oneLine(title))\" is greyed out"
+            }
+            if depth == titles.count - 1 {
+                let outcome = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                return outcome == .success ? "ok chose \(titles.joined(separator: " > "))" : "error could not choose \(oneLine(title)) (Accessibility error \(outcome.rawValue))"
+            }
+            // A menu's items sit inside one AXMenu child. Some apps only fill it in once the menu is opened.
+            items = AccessibilityTree.children(of: item)
+            if items.isEmpty || AccessibilityTree.children(of: items[0]).isEmpty {
+                AXUIElementPerformAction(item, kAXPressAction as CFString)
+                Thread.sleep(forTimeInterval: 0.2)
+                items = AccessibilityTree.children(of: item)
+            }
+            guard let submenu = items.first else { return "error \"\(oneLine(title))\" has no submenu" }
+            container = submenu
+        }
+        return "error menu path was empty"
+    }
+
+    private static func menuItem(titled wanted: String, in items: [AXUIElement]) -> AXUIElement? {
+        // "Save As…" on screen is often typed "Save As..." by the model, so compare without the dots.
+        func normalised(_ text: String) -> String {
+            text.lowercased().replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let target = normalised(wanted)
+        let titled = items.map { ($0, normalised(AccessibilityTree.stringAttribute($0, kAXTitleAttribute) ?? "")) }
+        return (titled.first { $0.1 == target } ?? titled.first { !$0.1.isEmpty && $0.1.hasPrefix(target) })?.0
+    }
+
+    // MARK: Links, files and scripts
+
+    private static func open(_ target: String) -> String {
+        let trimmed = target.trimmingCharacters(in: .whitespaces)
+        let url: URL
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") {
+            let path = (trimmed as NSString).expandingTildeInPath
+            guard FileManager.default.fileExists(atPath: path) else { return "error no file at \(path)" }
+            url = URL(fileURLWithPath: path)
+        } else if let parsed = URL(string: trimmed), parsed.scheme != nil {
+            url = parsed
+        } else if let parsed = URL(string: "https://" + trimmed) { // "example.com" with no scheme
+            url = parsed
+        } else {
+            return "error not a web address or file path: \(oneLine(trimmed))"
+        }
+        guard NSWorkspace.shared.open(url) else { return "error nothing could open \(url.absoluteString)" }
+        Thread.sleep(forTimeInterval: 0.5) // so the reply's "front:" shows the app that opened it
+        return "ok opened \(url.absoluteString)"
+    }
+
+    private static func runAppleScript(_ script: String) -> String {
+        let run = runProcess("/usr/bin/osascript", ["-e", script], timeoutSeconds: 30)
+        guard run.status == 0 else { return "error \(oneLine(run.errorOutput.isEmpty ? "osascript failed" : run.errorOutput))" }
+        let output = run.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return output.isEmpty ? "ok script ran" : "ok script returned: \(String(output.prefix(500)))"
+    }
+
+    // shortcut: reads output only after the process ends, so one that prints over 64 KB stalls until the timeout; stream it if that bites
+    private static func runProcess(_ path: String, _ arguments: [String], timeoutSeconds: Double) -> (status: Int32, output: String, errorOutput: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let output = Pipe()
+        let errorOutput = Pipe()
+        process.standardOutput = output
+        process.standardError = errorOutput
+        do { try process.run() } catch { return (-1, "", error.localizedDescription) }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        if process.isRunning {
+            process.terminate()
+            return (-1, "", "timed out after \(Int(timeoutSeconds)) seconds")
+        }
+        let text = { (pipe: Pipe) in String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
+        return (process.terminationStatus, text(output), text(errorOutput))
+    }
+
+    private static func centre(_ frame: CGRect) -> CGPoint {
+        CGPoint(x: frame.midX, y: frame.midY)
+    }
+}

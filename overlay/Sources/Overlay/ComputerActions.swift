@@ -13,6 +13,21 @@ enum ComputerActions {
 
     /// Only touched from the single serial action queue.
     nonisolated(unsafe) private static var isLeftButtonHeld = false
+    nonisolated(unsafe) private static var heldKey: (CGKeyCode, CGEventFlags)?
+    /// hold_key and wait block every later action, so they are capped well below the model's patience.
+    private static let longestHoldOrWaitSeconds = 10.0
+
+    /// Lets go of a held mouse button or key, so quitting mid-action never leaves the Mac stuck with one pressed.
+    static func releaseHeldInputs() {
+        if isLeftButtonHeld {
+            postMouse(.leftMouseUp, at: cursorPosition(), button: .left)
+            isLeftButtonHeld = false
+        }
+        if let (keyCode, flags) = heldKey {
+            postKey(keyCode, isDown: false, flags: flags)
+            heldKey = nil
+        }
+    }
 
     /// `showTarget` is called with the point an action aims at, so the dot can follow the action.
     static func perform(_ name: String, jsonInput: String, showTarget: (CGPoint) -> Void) -> String {
@@ -100,13 +115,15 @@ enum ComputerActions {
             guard let combination = input["text"] as? String, let (keyCode, flags) = keyCombination(combination) else {
                 return "error hold_key needs a known key in text"
             }
-            let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), 300)
+            let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), longestHoldOrWaitSeconds)
+            heldKey = (keyCode, flags)
             postKey(keyCode, isDown: true, flags: flags)
             Thread.sleep(forTimeInterval: seconds)
             postKey(keyCode, isDown: false, flags: flags)
+            heldKey = nil
             return "ok held \(combination) for \(seconds)s"
         case "wait":
-            let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), 300)
+            let seconds = min(max((input["duration"] as? NSNumber)?.doubleValue ?? 1, 0), longestHoldOrWaitSeconds)
             Thread.sleep(forTimeInterval: seconds)
             return "ok waited \(seconds)s"
         default:

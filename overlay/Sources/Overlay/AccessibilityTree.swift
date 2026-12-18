@@ -3,6 +3,7 @@ import ApplicationServices
 
 /// An on-screen element with a readable label. `frame` is in screen points from the top-left of the primary screen.
 struct LabelledElement {
+    let element: AXUIElement
     let role: String
     let label: String
     let frame: CGRect
@@ -15,13 +16,43 @@ enum AccessibilityTree {
         return AXIsProcessTrustedWithOptions(options)
     }
 
+    /// The app that has keyboard focus right now. Asked of Accessibility, because NSWorkspace's answer
+    /// only updates when the main thread gets round to it, which lags right after a switch.
+    static func frontmostApp() -> NSRunningApplication? {
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.5)
+        var processId: pid_t = 0
+        if let focused = attribute(systemWide, kAXFocusedApplicationAttribute),
+           AXUIElementGetPid(focused as! AXUIElement, &processId) == .success,
+           let app = NSRunningApplication(processIdentifier: processId) {
+            return app
+        }
+        return NSWorkspace.shared.frontmostApplication
+    }
+
+    static func appElement(_ app: NSRunningApplication) -> AXUIElement {
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.5) // a hung app must not freeze the dot
+        // Chrome and Electron apps hide web page contents from Accessibility unless asked; other apps ignore this.
+        AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        return element
+    }
+
+    /// Ends every action's reply, so the model knows where it stands without waiting for the next video frame.
+    static func frontmostSummary() -> String {
+        guard let app = frontmostApp() else { return "front: nothing" }
+        let name = app.localizedName ?? "unknown app"
+        if let window = attribute(appElement(app), kAXFocusedWindowAttribute),
+           let title = stringAttribute(window as! AXUIElement, kAXTitleAttribute) {
+            return "front: \(name), window \"\(oneLine(title))\""
+        }
+        return "front: \(name), no window focused"
+    }
+
     /// Labelled, visible elements of the frontmost app, in reading order.
     static func labelledElements(maximumVisited: Int = 3000) -> [LabelledElement] {
-        guard let frontmostApp = NSWorkspace.shared.frontmostApplication else { return [] }
-        let appElement = AXUIElementCreateApplication(frontmostApp.processIdentifier)
-        AXUIElementSetMessagingTimeout(appElement, 0.5) // a hung app must not freeze the dot
-        // Chrome and Electron apps hide web page contents from Accessibility unless asked; other apps ignore this.
-        AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        guard let frontmostApp = frontmostApp() else { return [] }
+        let appElement = appElement(frontmostApp)
 
         var found: [LabelledElement] = []
         var toVisit = [appElement]
@@ -30,27 +61,38 @@ enum AccessibilityTree {
         while let element = toVisit.popLast(), visitedCount < maximumVisited {
             visitedCount += 1
             if let label = label(of: element), let frame = frame(of: element), frame.width > 0, frame.height > 0 {
-                found.append(LabelledElement(role: stringAttribute(element, kAXRoleAttribute) ?? "unknown", label: label, frame: frame))
+                found.append(LabelledElement(element: element, role: stringAttribute(element, kAXRoleAttribute) ?? "unknown", label: label, frame: frame))
             }
             toVisit.append(contentsOf: children(of: element).reversed()) // reversed so popLast walks in reading order
         }
         return found
     }
 
-    /// An exact label match first, then the first label that contains the query. Case is ignored.
-    static func bestMatch(for query: String, in elements: [LabelledElement]) -> LabelledElement? {
+    /// Exact label matches first, then labels that contain the query, each in reading order. Case is ignored.
+    static func matches(for query: String, in elements: [LabelledElement]) -> [LabelledElement] {
         let wanted = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !wanted.isEmpty else { return nil }
-        return elements.first { $0.label.lowercased() == wanted }
-            ?? elements.first { $0.label.lowercased().contains(wanted) }
+        guard !wanted.isEmpty else { return [] }
+        let exact = elements.filter { $0.label.lowercased() == wanted }
+        return exact + elements.filter { $0.label.lowercased() != wanted && $0.label.lowercased().contains(wanted) }
     }
 
-    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    static func bestMatch(for query: String, in elements: [LabelledElement]) -> LabelledElement? {
+        matches(for: query, in: elements).first
+    }
+
+    /// The reply when nothing matches: lists what is there, so the model can pick a real label next time.
+    static func notFoundReply(_ query: String, elements: [LabelledElement]) -> String {
+        var alreadyListed = Set<String>()
+        let visibleLabels = elements.map { oneLine($0.label) }.filter { alreadyListed.insert($0).inserted }.prefix(40)
+        return "not_found \"\(oneLine(query))\". Visible labels: \(visibleLabels.joined(separator: " | "))"
+    }
+
+    static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
     }
 
-    private static func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
+    static func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
         guard let text = attribute(element, name) as? String else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -59,10 +101,11 @@ enum AccessibilityTree {
     private static func label(of element: AXUIElement) -> String? {
         stringAttribute(element, kAXTitleAttribute)
             ?? stringAttribute(element, kAXDescriptionAttribute)
+            ?? stringAttribute(element, kAXPlaceholderValueAttribute)
             ?? stringAttribute(element, kAXValueAttribute)
     }
 
-    private static func children(of element: AXUIElement) -> [AXUIElement] {
+    static func children(of element: AXUIElement) -> [AXUIElement] {
         attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
     }
 

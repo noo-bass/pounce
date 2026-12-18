@@ -1,0 +1,111 @@
+import AppKit
+
+/// What the model is told, the functions it may call, and how each call is carried out.
+enum ModelFunctions {
+    static let systemInstruction = """
+    You are watching a live video of the user's Mac screen, one frame per second, and hearing them speak. \
+    There are no screenshots and nothing to request or wait for: the newest frame is always what is on screen now, \
+    and anything you do shows up in the video within about a second. Keep replies short.
+
+    When you mention something on screen, or the user asks where something is, call point_at with its visible text.
+
+    To act, prefer the direct functions, because they are faster and say whether they worked: \
+    switch_to_app to open an app or bring it to the front, open for web addresses and files, \
+    menu for menu bar commands, press for buttons, tabs, checkboxes and links by their visible text, \
+    set_value to fill in a text field, and run_applescript for apps that support AppleScript. \
+    Use the mouse and keyboard functions only when those cannot reach what you need, \
+    for example inside apps that draw their own controls, like Blender, games or canvases. \
+    Mouse coordinates are pixels in the video frame, from its top-left corner. Shortcuts on this Mac use cmd, like cmd+c.
+
+    Every function result starts with ok or error, and ends with the app and window that are now in front. \
+    Trust it: after ok, carry on with the next step. After error, try another way, for example click when press fails. \
+    Never say something happened before its result says ok.
+    """
+
+    private static let point: [String: Any] = ["type": "array", "items": ["type": "number"], "description": "[x, y] in video frame pixels."]
+    private static let modifiers: [String: Any] = [
+        "type": "string",
+        "description": "Optional modifier keys to hold: shift, ctrl, alt, cmd, or a +-joined combo like cmd+shift.",
+    ]
+    private static let string: [String: Any] = ["type": "string"]
+
+    /// (name, description, properties, required). Mouse and keyboard names and inputs match Claude's computer use toolset.
+    private static let table: [(String, String, [String: Any], [String])] = {
+        let clickNote = "Defaults to the current mouse position when coordinate is left out."
+        let click: [String: Any] = ["coordinate": point, "text": modifiers]
+        return [
+            ("point_at", "Point the on-screen dot at a visible element (button, menu, field, link) by its text exactly as shown.",
+             ["label": ["type": "string", "description": "The element's visible text."]], ["label"]),
+            ("switch_to_app", "Open an app, or bring it to the front if it is already open. Checks that it really is in front.",
+             ["name": ["type": "string", "description": "The app's name, like Safari or Blender."]], ["name"]),
+            ("open", "Open a web address in the default browser, or a file or folder by its path.",
+             ["target": ["type": "string", "description": "A web address like https://example.com, or a path like ~/Desktop/notes.txt."]], ["target"]),
+            ("menu", "Choose a menu bar command in the front app.",
+             ["path": ["type": "string", "description": "Menu titles joined by >, like \"File > Export > PDF\"."]], ["path"]),
+            ("press", "Press a button, tab, checkbox, link or other control in the front app by its visible text, without moving the mouse.",
+             ["label": ["type": "string", "description": "The control's visible text."]], ["label"]),
+            ("set_value", "Replace the text in a text field of the front app, then read it back to check.",
+             ["text": string, "label": ["type": "string", "description": "The field's visible text or placeholder. Leave out to use the field that has keyboard focus."]],
+             ["text"]),
+            ("run_applescript", "Run an AppleScript and get its result. Good for apps that support scripting: Finder, Safari, Mail, Music, Notes, System Events.",
+             ["script": string], ["script"]),
+            ("left_click", "Left click. " + clickNote, click, []),
+            ("right_click", "Right click. " + clickNote, click, []),
+            ("middle_click", "Middle click. " + clickNote, click, []),
+            ("double_click", "Double click. " + clickNote, click, []),
+            ("triple_click", "Triple click, for example to select a line. " + clickNote, click, []),
+            ("left_click_drag", "Press the left button at start_coordinate, drag to coordinate, and release.",
+             ["start_coordinate": point, "coordinate": point, "text": modifiers], ["start_coordinate", "coordinate"]),
+            ("mouse_move", "Move the mouse.", ["coordinate": point], ["coordinate"]),
+            ("left_mouse_down", "Press and hold the left mouse button.", [:], []),
+            ("left_mouse_up", "Release the left mouse button.", [:], []),
+            ("cursor_position", "Report where the mouse is.", [:], []),
+            ("scroll", "Scroll with the mouse wheel.",
+             ["scroll_direction": ["type": "string", "enum": ["up", "down", "left", "right"]],
+              "scroll_amount": ["type": "integer", "description": "Number of wheel clicks."],
+              "coordinate": point, "text": modifiers],
+             ["scroll_direction", "scroll_amount"]),
+            ("type", "Type text where the keyboard focus is.", ["text": string], ["text"]),
+            ("key", "Press a key or combo.",
+             ["text": ["type": "string", "description": "A key or +-joined combo, like \"Return\", \"cmd+s\" or \"alt+Tab\"."],
+              "repeat": ["type": "integer", "description": "How many times to press it, 1 to 100. Default 1."]],
+             ["text"]),
+            ("hold_key", "Hold a key or combo down for a while.",
+             ["text": string, "duration": ["type": "number", "description": "Seconds, up to 10."]], ["text", "duration"]),
+            ("wait", "Pause before the next action, up to 10 seconds.",
+             ["duration": ["type": "number", "description": "Seconds, up to 10."]], ["duration"]),
+        ]
+    }()
+
+    static let declarations: [[String: Any]] = table.map { name, description, properties, required in
+        ["type": "function", "name": name, "description": description,
+         "parameters": ["type": "object", "properties": properties, "required": required]]
+    }
+
+    private static let names = Set(table.map(\.0))
+
+    /// Runs one call and returns its reply line. `frameSize` is the video frame the model's coordinates refer to;
+    /// leave it out when coordinates are already in screen points.
+    static func run(_ name: String, arguments: [String: Any], frameSize: CGSize?, showTarget: (CGPoint) -> Void) -> String {
+        guard names.contains(name) || ComputerActions.names.contains(name) else { return "error unknown function \(name)" }
+        var arguments = arguments
+        if let frameSize {
+            let screenSize = CGDisplayBounds(CGMainDisplayID()).size
+            for field in ["coordinate", "start_coordinate"] {
+                guard let values = arguments[field] as? [NSNumber], values.count == 2 else { continue }
+                arguments[field] = [values[0].doubleValue * screenSize.width / frameSize.width,
+                                    values[1].doubleValue * screenSize.height / frameSize.height]
+            }
+        }
+        let result: String
+        if name == "point_at" {
+            result = pointAt(label: arguments["label"] as? String ?? "", showTarget: showTarget)
+        } else if AppActions.names.contains(name) {
+            result = AppActions.perform(name, input: arguments, showTarget: showTarget)
+        } else {
+            let json = (try? JSONSerialization.data(withJSONObject: arguments)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            result = ComputerActions.perform(name, jsonInput: json, showTarget: showTarget)
+        }
+        return "\(result); \(AccessibilityTree.frontmostSummary())"
+    }
+}

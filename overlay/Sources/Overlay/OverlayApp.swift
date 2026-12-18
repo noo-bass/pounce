@@ -68,20 +68,18 @@ struct PointerView: View {
     }
 }
 
-/// Handles `point_at <label>`: finds the element, moves the dot to its centre, and answers with exactly one line on stdout.
-func pointAt(label query: String, state: PointerState) {
+/// Handles `point_at <label>`: finds the element, moves the dot to its centre, and returns one reply line.
+func pointAt(label query: String, showTarget: (CGPoint) -> Void) -> String {
     guard AccessibilityTree.isTrusted(promptIfNot: false) else {
-        return reply("error accessibility permission not granted: allow your terminal in System Settings > Privacy & Security > Accessibility")
+        return "error accessibility permission not granted: allow this app in System Settings > Privacy & Security > Accessibility"
     }
     let elements = AccessibilityTree.labelledElements()
     guard let match = AccessibilityTree.bestMatch(for: query, in: elements) else {
-        var alreadyListed = Set<String>()
-        let visibleLabels = elements.map { oneLine($0.label) }.filter { alreadyListed.insert($0).inserted }.prefix(40)
-        return reply("not_found \"\(oneLine(query))\". Visible labels: \(visibleLabels.joined(separator: " | "))")
+        return AccessibilityTree.notFoundReply(query, elements: elements)
     }
     let centre = CGPoint(x: match.frame.midX, y: match.frame.midY)
-    Task { @MainActor in state.position = centre }
-    reply("pointed \(match.role) \"\(oneLine(match.label))\" at \(Int(centre.x)) \(Int(centre.y))")
+    showTarget(centre)
+    return "pointed \(match.role) \"\(oneLine(match.label))\" at \(Int(centre.x)) \(Int(centre.y))"
 }
 
 /// Labels can hold whole paragraphs; replies must stay one short line.
@@ -94,11 +92,41 @@ func reply(_ line: String) {
     FileHandle.standardOutput.write(Data((line + "\n").utf8))
 }
 
+/// GEMINI_API_KEY from the environment, or from the nearest .env above the app (the repo root when run from a checkout).
+func geminiApiKey() -> String? {
+    if let key = ProcessInfo.processInfo.environment["GEMINI_API_KEY"], !key.isEmpty { return key }
+    var directory = Bundle.main.bundleURL
+    while directory.path != "/" {
+        if let text = try? String(contentsOf: directory.appendingPathComponent(".env"), encoding: .utf8) {
+            for line in text.split(whereSeparator: \.isNewline) where line.hasPrefix("GEMINI_API_KEY=") {
+                let key = line.dropFirst("GEMINI_API_KEY=".count).trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+                if !key.isEmpty { return key }
+            }
+        }
+        directory.deleteLastPathComponent()
+    }
+    return nil
+}
+
+/// Hangs up and lets go of any held keys however the app is quit: the menu, Ctrl+C, or `kill`.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var conversation: Conversation?
+    var keepAlive: [AnyObject] = []
+
+    func applicationWillTerminate(_ notification: Notification) {
+        conversation?.stop()
+        ComputerActions.releaseHeldInputs()
+    }
+}
+
 @main
 struct OverlayApp {
+    @MainActor static let delegate = AppDelegate()
+
     @MainActor static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory) // no Dock icon, never steals focus
+        app.delegate = delegate
 
         // shortcut: covers the primary screen only, add one panel per NSScreen when we need multiple displays
         guard let screen = NSScreen.screens.first else { fatalError("No screen found") }
@@ -120,29 +148,86 @@ struct OverlayApp {
         panel.contentView = NSHostingView(rootView: PointerView(state: state))
         panel.orderFrontRegardless()
 
-        // Read commands from standard input so any other program (the duplex connection, a terminal) can drive the dot.
-        // One at a time and in order, so replies match requests; off the main thread, so a long wait never freezes the dot.
-        let actionQueue = DispatchQueue(label: "computer-actions")
+        for signalNumber in [SIGINT, SIGTERM] {
+            signal(signalNumber, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
+            source.setEventHandler { NSApplication.shared.terminate(nil) }
+            source.resume()
+            delegate.keepAlive.append(source)
+        }
+
+        if CommandLine.arguments.contains("--stdin") {
+            readCommandsFromStandardInput(state: state)
+        } else if CommandLine.arguments.contains("--check-devices") {
+            Task { await checkDevices() }
+        } else {
+            startConversation(state: state)
+        }
+        app.run()
+    }
+
+    @MainActor private static func startConversation(state: PointerState) {
+        guard let apiKey = geminiApiKey() else {
+            Console.log("GEMINI_API_KEY is not set. Add GEMINI_API_KEY=your-key to .env at the repo root.\n")
+            exit(1)
+        }
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "circle.circle.fill", accessibilityDescription: "Overlay")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Hang up and quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem.menu = menu
+        delegate.keepAlive.append(statusItem)
+
+        let conversation = Conversation(apiKey: apiKey, state: state)
+        delegate.conversation = conversation
+        Task { await conversation.start() }
+    }
+
+    /// Captures one second of screen and microphone without connecting, to check permissions and formats.
+    private static func checkDevices() async {
+        let screen = ScreenFrames()
+        let microphone = Microphone()
+        do {
+            try await screen.start { jpeg, frameSize in
+                Console.log("screen frame: \(Int(frameSize.width))x\(Int(frameSize.height)), \(jpeg.count) bytes of JPEG")
+            }
+            try await microphone.start { chunk in
+                let loudest = chunk.withUnsafeBytes { $0.bindMemory(to: Int16.self).map { abs(Int($0)) }.max() ?? 0 }
+                Console.log("microphone chunk: \(chunk.count) bytes, loudest sample \(loudest)")
+            }
+            try await Task.sleep(for: .seconds(1.05))
+        } catch {
+            Console.log("check failed: \(error.localizedDescription)")
+        }
+        screen.stop()
+        microphone.stop()
+        Console.log("done\n")
+        exit(0)
+    }
+
+    /// Test mode: one command per line, `point_at <label>` or `<function> <json input>` with screen-point coordinates,
+    /// each answered with one line. Quits when input ends.
+    @MainActor private static func readCommandsFromStandardInput(state: PointerState) {
+        let actionQueue = DispatchQueue(label: "computer-actions") // one at a time, in order, so replies match requests
+        let showTarget: (CGPoint) -> Void = { target in Task { @MainActor in state.position = target } }
         Thread.detachNewThread {
             while let line = readLine() {
                 let verb = String(line.prefix { $0 != " " })
                 let argument = String(line.dropFirst(verb.count + 1))
                 if verb == "point_at" {
-                    actionQueue.async { pointAt(label: argument, state: state) }
-                } else if ComputerActions.names.contains(verb) {
-                    actionQueue.async {
-                        reply(ComputerActions.perform(verb, jsonInput: argument) { target in
-                            Task { @MainActor in state.position = target }
-                        })
-                    }
-                } else {
+                    actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], frameSize: nil, showTarget: showTarget)) }
+                } else if ["point", "say", "hide"].contains(verb) {
                     Task { @MainActor in state.apply(command: line) }
+                } else {
+                    let arguments = (try? JSONSerialization.jsonObject(with: Data(argument.utf8))) as? [String: Any]
+                    actionQueue.async {
+                        guard argument.isEmpty || arguments != nil else { return reply("error \(verb) input is not a JSON object") }
+                        reply(ModelFunctions.run(verb, arguments: arguments ?? [:], frameSize: nil, showTarget: showTarget))
+                    }
                 }
             }
             actionQueue.sync {} // let queued actions finish and reply before quitting
             Task { @MainActor in NSApplication.shared.terminate(nil) }
         }
-
-        app.run()
     }
 }
