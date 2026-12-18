@@ -45,7 +45,7 @@ final class LiveSession: NSObject, URLSessionWebSocketDelegate {
             "tools": functions,
             "generation_config": [
                 "audio_config": ["input_stream": "audio/pcm;rate=\(microphoneRate)"],
-                "thinking_level": "minimal", // the lowest the API offers; there is no "off"
+                "thinking_level": "low", // the lowest this model accepts: it refuses "minimal", and there is no "off"
             ] as [String: Any],
         ] as [String: Any])
         let (data, response) = try await urlSession.data(for: request)
