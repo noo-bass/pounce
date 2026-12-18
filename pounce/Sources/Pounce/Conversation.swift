@@ -40,11 +40,15 @@ final class Conversation {
             Console.log("interaction created: \(id)")
             session.connect()
             Console.log("connected, start talking (quit from the menu bar dot to hang up)")
+            // Said by the app, not the model, so it appears the moment she's listening and always explains what to do.
+            await MainActor.run { state.say(Self.greeting) }
         } catch {
             Console.log("could not start: \(error.localizedDescription)")
             await MainActor.run { NSApplication.shared.terminate(nil) }
         }
     }
+
+    static let greeting = "Hi, I'm Kibby! *meow* Just talk to me, like \"open Safari\" or \"click Save\"."
 
     func stop() {
         microphone.stop()
