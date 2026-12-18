@@ -7,8 +7,6 @@ final class Conversation {
     private let microphone = Microphone()
     private let actionQueue = DispatchQueue(label: "computer-actions") // one action at a time, in the order asked
     private var session: LiveSession!
-    private let lock = NSLock()
-    private var latestFrameSize: CGSize? // the frame the model is looking at, so its coordinates can be mapped to the screen
     // Only touched from the session's event queue.
     private var speakerByTranscript: [String: String] = [:]
     private var modelTurnText = ""
@@ -33,10 +31,8 @@ final class Conversation {
                 // Never stop sending audio: on a WebSocket, continuous audio is what keeps the session alive.
                 session?.send(["event_type": "input.audio.append", "data": chunk.base64EncodedString()])
             }
-            try await screen.start { [weak self] jpeg, frameSize in
-                guard let self else { return }
-                self.lock.withLock { self.latestFrameSize = frameSize }
-                self.session.send(["event_type": "input.video.append", "mime_type": "image/jpeg", "data": jpeg.base64EncodedString()])
+            try await screen.start { [weak self] jpeg, _ in
+                self?.session.send(["event_type": "input.video.append", "mime_type": "image/jpeg", "data": jpeg.base64EncodedString()])
             }
             let id = try await session.create(systemInstruction: ModelFunctions.systemInstruction,
                                               functions: ModelFunctions.declarations,
@@ -98,10 +94,8 @@ final class Conversation {
         }
         let argumentsText = (try? JSONSerialization.data(withJSONObject: arguments)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         Console.log("call: \(name) \(argumentsText)")
-        let frameSize = lock.withLock { latestFrameSize }
-            ?? ScreenFrames.frameSize(forScreen: CGDisplayBounds(CGMainDisplayID()).size)
         actionQueue.async { [state, session] in
-            let result = ModelFunctions.run(name, arguments: arguments, frameSize: frameSize) { target in
+            let result = ModelFunctions.run(name, arguments: arguments, positionsOnGrid: true) { target in
                 Task { @MainActor in state.position = target }
             }
             Console.log("result: \(result)")

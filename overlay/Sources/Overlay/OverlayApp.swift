@@ -222,14 +222,14 @@ struct OverlayApp {
                 let verb = String(line.prefix { $0 != " " })
                 let argument = String(line.dropFirst(verb.count + 1))
                 if verb == "point_at" {
-                    actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], frameSize: nil, showTarget: showTarget)) }
+                    actionQueue.async { reply(ModelFunctions.run(verb, arguments: ["label": argument], positionsOnGrid: false, showTarget: showTarget)) }
                 } else if ["point", "say", "hide"].contains(verb) {
                     Task { @MainActor in state.apply(command: line) }
                 } else {
                     let arguments = (try? JSONSerialization.jsonObject(with: Data(argument.utf8))) as? [String: Any]
                     actionQueue.async {
                         guard argument.isEmpty || arguments != nil else { return reply("error \(verb) input is not a JSON object") }
-                        reply(ModelFunctions.run(verb, arguments: arguments ?? [:], frameSize: nil, showTarget: showTarget))
+                        reply(ModelFunctions.run(verb, arguments: arguments ?? [:], positionsOnGrid: false, showTarget: showTarget))
                     }
                 }
             }

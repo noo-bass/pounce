@@ -15,14 +15,14 @@ enum ModelFunctions {
     set_value to fill in a text field, and run_applescript for apps that support AppleScript. \
     press works on any visible text in any app, so use it for menus and buttons everywhere, Blender included. \
     Use mouse coordinates only for things with no text, like icons or a spot on a canvas. \
-    Mouse coordinates are pixels in the video frame, from its top-left corner. Shortcuts on this Mac use cmd, like cmd+c.
+    Positions are on a 0 to 1000 grid over the whole screen: [0, 0] is the top-left corner, [1000, 1000] the bottom-right. Shortcuts on this Mac use cmd, like cmd+c.
 
     Every function result starts with ok or error, and ends with the app and window that are now in front. \
     Trust it: after ok, carry on with the next step. After error, try another way, for example click when press fails. \
     Never say something happened before its result says ok.
     """
 
-    private static let point: [String: Any] = ["type": "array", "items": ["type": "number"], "description": "[x, y] in video frame pixels."]
+    private static let point: [String: Any] = ["type": "array", "items": ["type": "number"], "description": "[x, y] on the 0 to 1000 screen grid; [0, 0] is the top-left."]
     private static let modifiers: [String: Any] = [
         "type": "string",
         "description": "Optional modifier keys to hold: shift, ctrl, alt, cmd, or a +-joined combo like cmd+shift.",
@@ -30,7 +30,7 @@ enum ModelFunctions {
     private static let string: [String: Any] = ["type": "string"]
     private static let near: [String: Any] = [
         "type": "array", "items": ["type": "number"],
-        "description": "Optional rough [x, y] in video frame pixels, to choose between several matches.",
+        "description": "Optional rough [x, y] on the 0 to 1000 screen grid, to choose between several matches.",
     ]
 
     /// (name, description, properties, required). Mouse and keyboard names and inputs match Claude's computer use toolset.
@@ -89,17 +89,20 @@ enum ModelFunctions {
 
     private static let names = Set(table.map(\.0))
 
-    /// Runs one call and returns its reply line. `frameSize` is the video frame the model's coordinates refer to;
-    /// leave it out when coordinates are already in screen points.
-    static func run(_ name: String, arguments: [String: Any], frameSize: CGSize?, showTarget: (CGPoint) -> Void) -> String {
+    /// The model's positions are on a 0...1000 grid in each direction, Google's usual convention; the screen is in points.
+    static let gridSize = 1000.0
+
+    /// Runs one call and returns its reply line. Set `positionsOnGrid` for the model's calls;
+    /// leave it off when positions are already screen points (test mode).
+    static func run(_ name: String, arguments: [String: Any], positionsOnGrid: Bool, showTarget: (CGPoint) -> Void) -> String {
         guard names.contains(name) || ComputerActions.names.contains(name) else { return "error unknown function \(name)" }
         var arguments = arguments
-        if let frameSize {
+        if positionsOnGrid {
             let screenSize = CGDisplayBounds(CGMainDisplayID()).size
             for field in ["coordinate", "start_coordinate", "near"] {
                 guard let values = arguments[field] as? [NSNumber], values.count == 2 else { continue }
-                arguments[field] = [values[0].doubleValue * screenSize.width / frameSize.width,
-                                    values[1].doubleValue * screenSize.height / frameSize.height]
+                arguments[field] = [values[0].doubleValue * screenSize.width / gridSize,
+                                    values[1].doubleValue * screenSize.height / gridSize]
             }
         }
         let result: String
