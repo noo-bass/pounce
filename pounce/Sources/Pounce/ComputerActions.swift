@@ -55,21 +55,21 @@ enum ComputerActions {
         case "left_click", "double_click", "triple_click":
             let clickCount = ["left_click": 1, "double_click": 2, "triple_click": 3][name]!
             let at = target ?? cursorPosition()
-            click(.left, at: at, count: clickCount, modifiers: modifiers)
+            withBorrowedPointer { click(.left, at: at, count: clickCount, modifiers: modifiers) }
             return "ok \(name) at \(describe(at))"
         case "right_click":
             let at = target ?? cursorPosition()
-            click(.right, at: at, count: 1, modifiers: modifiers)
+            withBorrowedPointer { click(.right, at: at, count: 1, modifiers: modifiers) }
             return "ok right_click at \(describe(at))"
         case "middle_click":
             let at = target ?? cursorPosition()
-            click(.center, at: at, count: 1, modifiers: modifiers)
+            withBorrowedPointer { click(.center, at: at, count: 1, modifiers: modifiers) }
             return "ok middle_click at \(describe(at))"
         case "left_click_drag":
             guard let start = point(input["start_coordinate"]), let end = target else {
                 return "error left_click_drag needs start_coordinate and coordinate"
             }
-            drag(from: start, to: end, modifiers: modifiers)
+            withBorrowedPointer { drag(from: start, to: end, modifiers: modifiers) }
             return "ok dragged from \(describe(start)) to \(describe(end))"
         case "mouse_move":
             guard let target else { return "error mouse_move needs coordinate" }
@@ -90,13 +90,24 @@ enum ComputerActions {
                 return "error scroll needs scroll_direction up, down, left or right"
             }
             let amount = (input["scroll_amount"] as? NSNumber)?.int32Value ?? 3
-            if let target { postMouse(.mouseMoved, at: target, button: .left) }
             // Positive wheel values scroll up and left.
             let vertical: Int32 = direction == "up" ? amount : direction == "down" ? -amount : 0
             let horizontal: Int32 = direction == "left" ? amount : direction == "right" ? -amount : 0
-            let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0)
-            event?.flags = modifiers
-            event?.post(tap: .cghidEventTap)
+            let scrollWheel = {
+                let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0)
+                event?.flags = modifiers
+                event?.post(tap: .cghidEventTap)
+            }
+            // The wheel scrolls whatever is under the pointer, so aiming at a spot means borrowing the pointer.
+            if let target {
+                withBorrowedPointer {
+                    postMouse(.mouseMoved, at: target, button: .left)
+                    scrollWheel()
+                    Thread.sleep(forTimeInterval: 0.05) // let the app take the scroll before the pointer leaves
+                }
+            } else {
+                scrollWheel()
+            }
             return "ok scrolled \(direction) \(amount)"
         case "type":
             guard let text = input["text"] as? String else { return "error type needs text" }
@@ -165,6 +176,22 @@ enum ComputerActions {
             postMouse(down, at: point, button: button, clickCount: clickNumber, modifiers: modifiers)
             postMouse(up, at: point, button: button, clickCount: clickNumber, modifiers: modifiers)
         }
+    }
+
+    /// The agent's pointer is the cat; the real pointer stays the user's. Clicks still need the real one, so it is
+    /// borrowed for the click and put back where it was, about a tenth of a second later. Before borrowing it waits
+    /// (up to a second) for the user to stop moving and let go of the buttons, so it never yanks the mouse away mid-use.
+    private static func withBorrowedPointer(_ action: () -> Void) {
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            let holdingAButton = [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
+            let stillForSeconds = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved)
+            if !holdingAButton, stillForSeconds > 0.15 { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        let usersPosition = cursorPosition()
+        action()
+        postMouse(.mouseMoved, at: usersPosition, button: .left)
     }
 
     /// Apps that draw their own controls (Blender, many games) only act on a click once they have seen the pointer
