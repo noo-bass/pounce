@@ -55,16 +55,16 @@ enum ComputerActions {
         case "left_click", "double_click", "triple_click":
             let clickCount = ["left_click": 1, "double_click": 2, "triple_click": 3][name]!
             let at = target ?? cursorPosition()
-            withBorrowedPointer { click(.left, at: at, count: clickCount, modifiers: modifiers) }
-            return "ok \(name) at \(describe(at))"
+            let how = clickPreferringBackground(.left, at: at, count: clickCount, modifiers: modifiers, input: input)
+            return "ok \(name) at \(describe(at))\(how)"
         case "right_click":
             let at = target ?? cursorPosition()
-            withBorrowedPointer { click(.right, at: at, count: 1, modifiers: modifiers) }
-            return "ok right_click at \(describe(at))"
+            let how = clickPreferringBackground(.right, at: at, count: 1, modifiers: modifiers, input: input)
+            return "ok right_click at \(describe(at))\(how)"
         case "middle_click":
             let at = target ?? cursorPosition()
-            withBorrowedPointer { click(.center, at: at, count: 1, modifiers: modifiers) }
-            return "ok middle_click at \(describe(at))"
+            let how = clickPreferringBackground(.center, at: at, count: 1, modifiers: modifiers, input: input)
+            return "ok middle_click at \(describe(at))\(how)"
         case "left_click_drag":
             guard let start = point(input["start_coordinate"]), let end = target else {
                 return "error left_click_drag needs start_coordinate and coordinate"
@@ -176,6 +176,19 @@ enum ComputerActions {
             postMouse(down, at: point, button: button, clickCount: clickNumber, modifiers: modifiers)
             postMouse(up, at: point, button: button, clickCount: clickNumber, modifiers: modifiers)
         }
+    }
+
+    /// Clicks without touching the user's pointer when the window under the point accepts it, otherwise borrows the
+    /// pointer. Returns a note for the reply saying which happened. `real_pointer: true` in the input forces a real click,
+    /// for the apps that quietly ignore background clicks.
+    private static func clickPreferringBackground(_ button: CGMouseButton, at point: CGPoint, count: Int, modifiers: CGEventFlags,
+                                                  input: [String: Any]) -> String {
+        if (input["real_pointer"] as? Bool) != true, let window = WindowClicks.target(at: point) {
+            WindowClicks.click(button, at: point, count: count, modifiers: modifiers, in: window)
+            return ", sent to \(window.appName) without moving the pointer; if nothing changed, click again with real_pointer true"
+        }
+        withBorrowedPointer { click(button, at: point, count: count, modifiers: modifiers) }
+        return " with the real pointer"
     }
 
     /// The agent's pointer is the cat; the real pointer stays the user's. Clicks still need the real one, so it is

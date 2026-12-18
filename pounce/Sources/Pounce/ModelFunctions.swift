@@ -40,7 +40,10 @@ enum ModelFunctions {
     /// (name, description, properties, required). Mouse and keyboard names and inputs match Claude's computer use toolset.
     private static let table: [(String, String, [String: Any], [String])] = {
         let clickNote = "Defaults to the current mouse position when coordinate is left out."
-        let click: [String: Any] = ["coordinate": point, "text": modifiers]
+        let click: [String: Any] = [
+            "coordinate": point, "text": modifiers,
+            "real_pointer": ["type": "boolean", "description": "Click with the user's real mouse pointer. Only use it when a click did nothing: a few apps ignore clicks sent without it."],
+        ]
         return [
             ("point_at", "Point the on-screen dot at a visible element (button, menu, field, link) by its text exactly as shown.",
              ["label": ["type": "string", "description": "The element's visible text."], "near": near], ["label"]),

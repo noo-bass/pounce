@@ -38,6 +38,10 @@ Direct actions, tried first:
 
 Mouse and keyboard, for apps that draw their own controls (Blender, games, canvases): Claude's computer use actions `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click`, `left_click_drag`, `mouse_move`, `left_mouse_down`, `left_mouse_up`, `cursor_position`, `scroll`, `type`, `key`, `hold_key` and `wait`. `hold_key` and `wait` stop at 10 seconds, and quitting the app lets go of any held key or mouse button.
 
+**The cat is the agent's pointer; yours stays yours.** Clicks go straight to the window under the target, stamped with that window and the position inside it, so your pointer never moves (an undocumented macOS function, the recipe Warp's computer-use code uses). The clicked app comes to the front, as with a real click. Menus, the Dock, the menu bar and Blender get a real click instead: your pointer is borrowed for about a tenth of a second and put back, after waiting for you to stop moving the mouse. Drags and scrolls at a spot always borrow it. The model can ask for a real click with `real_pointer: true` when a background click does nothing.
+
+**Stop:** press Escape twice anywhere, or choose Stop in the paw menu. AppleScript refuses `do shell script`, "saving no" and emptying the Trash.
+
 Reading the screen uses Apple's on-device text recognition (Vision). Its first use in a process takes about 26 seconds to load, then about 0.2 seconds a time, so the app loads it in the background at launch.
 
 ## Artwork
