@@ -203,10 +203,13 @@ struct PounceApp {
         panel.ignoresMouseEvents = true // clicks pass through to the apps underneath
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = NSHostingView(rootView: PounceView(state: state))
-        panel.orderFrontRegardless()
         let goodbye = KibbyGoodbye(state: state)
-        goodbye.start()
         delegate.keepAlive.append(goodbye)
+        // Floating Kibby and her goodbye button appear once the conversation starts, not over the launch screen.
+        let showFloatingKibby = {
+            panel.orderFrontRegardless()
+            goodbye.start()
+        }
 
         for signalNumber in [SIGINT, SIGTERM] {
             signal(signalNumber, SIG_IGN)
@@ -219,20 +222,24 @@ struct PounceApp {
         if !CommandLine.arguments.contains("--check-devices") { ScreenText.warmUp() }
         if let escapeWatcher = StopRequest.listenForDoubleEscape() { delegate.keepAlive.append(escapeWatcher as AnyObject) }
         if CommandLine.arguments.contains("--stdin") {
+            showFloatingKibby()
             readCommandsFromStandardInput(state: state)
         } else if CommandLine.arguments.contains("--check-devices") {
             Task { await checkDevices() }
         } else {
-            startConversation(state: state)
+            startConversation(state: state, showFloatingKibby: showFloatingKibby)
         }
         app.run()
     }
 
-    @MainActor private static func startConversation(state: PointerState) {
+    @MainActor private static func startConversation(state: PointerState, showFloatingKibby: @escaping () -> Void) {
         // A .env or GEMINI_API_KEY from development counts as a saved key, so it shows as ready on the launch screen.
         if KeychainKey.read() == nil, let developmentKey = geminiApiKey() { KeychainKey.save(developmentKey) }
         Console.log("waiting on the launch screen")
-        SetupWindow.show(permissions: Permissions()) { apiKey in beginConversation(apiKey: apiKey, state: state) }
+        SetupWindow.show(permissions: Permissions()) { apiKey in
+            showFloatingKibby()
+            beginConversation(apiKey: apiKey, state: state)
+        }
     }
 
     @MainActor private static func beginConversation(apiKey: String, state: PointerState) {
