@@ -2,7 +2,8 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Where the dot is and what its bubble says. Positions are screen points from the top-left of the main screen.
+/// Where the dot is and what its bubble says. Positions are screen points from the top-left of the primary screen,
+/// the same space the Accessibility API reports element positions in.
 @MainActor @Observable
 final class PointerState {
     var position: CGPoint
@@ -67,14 +68,41 @@ struct PointerView: View {
     }
 }
 
+/// Handles `point_at <label>`: finds the element, moves the dot to its centre, and answers with exactly one line on stdout.
+func pointAt(label query: String, state: PointerState) {
+    guard AccessibilityTree.isTrusted(promptIfNot: false) else {
+        return reply("error accessibility permission not granted: allow your terminal in System Settings > Privacy & Security > Accessibility")
+    }
+    let elements = AccessibilityTree.labelledElements()
+    guard let match = AccessibilityTree.bestMatch(for: query, in: elements) else {
+        var alreadyListed = Set<String>()
+        let visibleLabels = elements.map { oneLine($0.label) }.filter { alreadyListed.insert($0).inserted }.prefix(40)
+        return reply("not_found \"\(oneLine(query))\". Visible labels: \(visibleLabels.joined(separator: " | "))")
+    }
+    let centre = CGPoint(x: match.frame.midX, y: match.frame.midY)
+    Task { @MainActor in state.position = centre }
+    reply("pointed \(match.role) \"\(oneLine(match.label))\" at \(Int(centre.x)) \(Int(centre.y))")
+}
+
+/// Labels can hold whole paragraphs; replies must stay one short line.
+func oneLine(_ text: String) -> String {
+    String(text.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(80))
+}
+
+/// Written straight to the file handle: print() is buffered when stdout is a pipe, so replies would arrive late.
+func reply(_ line: String) {
+    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+}
+
 @main
 struct OverlayApp {
     @MainActor static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory) // no Dock icon, never steals focus
 
-        // shortcut: covers the main screen only, add one panel per NSScreen when we need multiple displays
-        guard let screen = NSScreen.main else { fatalError("No screen found") }
+        // shortcut: covers the primary screen only, add one panel per NSScreen when we need multiple displays
+        guard let screen = NSScreen.screens.first else { fatalError("No screen found") }
+        _ = AccessibilityTree.isTrusted(promptIfNot: true) // asks for the permission once, on first launch
         let state = PointerState(position: CGPoint(x: screen.frame.width / 2, y: screen.frame.height / 2))
 
         let panel = NSPanel(
@@ -93,10 +121,25 @@ struct OverlayApp {
         panel.orderFrontRegardless()
 
         // Read commands from standard input so any other program (the duplex connection, a terminal) can drive the dot.
+        // One at a time and in order, so replies match requests; off the main thread, so a long wait never freezes the dot.
+        let actionQueue = DispatchQueue(label: "computer-actions")
         Thread.detachNewThread {
             while let line = readLine() {
-                Task { @MainActor in state.apply(command: line) }
+                let verb = String(line.prefix { $0 != " " })
+                let argument = String(line.dropFirst(verb.count + 1))
+                if verb == "point_at" {
+                    actionQueue.async { pointAt(label: argument, state: state) }
+                } else if ComputerActions.names.contains(verb) {
+                    actionQueue.async {
+                        reply(ComputerActions.perform(verb, jsonInput: argument) { target in
+                            Task { @MainActor in state.position = target }
+                        })
+                    }
+                } else {
+                    Task { @MainActor in state.apply(command: line) }
+                }
             }
+            actionQueue.sync {} // let queued actions finish and reply before quitting
             Task { @MainActor in NSApplication.shared.terminate(nil) }
         }
 
