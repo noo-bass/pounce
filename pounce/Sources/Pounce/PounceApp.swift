@@ -206,8 +206,10 @@ struct PounceApp {
         let goodbye = KibbyGoodbye(state: state)
         delegate.keepAlive.append(goodbye)
         // Floating Kibby and her goodbye button appear once the conversation starts, not over the launch screen.
+        let pawPanels = PawPanels.forOtherScreens(state: state)
         let showFloatingKibby = {
             panel.orderFrontRegardless()
+            pawPanels.forEach { $0.orderFrontRegardless() }
             goodbye.start()
         }
 

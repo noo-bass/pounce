@@ -115,7 +115,7 @@ enum AccessibilityTree {
         attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
     }
 
-    private static func frame(of element: AXUIElement) -> CGRect? {
+    static func frame(of element: AXUIElement) -> CGRect? {
         guard let positionValue = attribute(element, kAXPositionAttribute), CFGetTypeID(positionValue) == AXValueGetTypeID(),
               let sizeValue = attribute(element, kAXSizeAttribute), CFGetTypeID(sizeValue) == AXValueGetTypeID()
         else { return nil }

@@ -107,11 +107,11 @@ enum ModelFunctions {
         guard names.contains(name) || ComputerActions.names.contains(name) else { return "error unknown function \(name)" }
         var arguments = arguments
         if positionsOnGrid {
-            let screenSize = CGDisplayBounds(CGMainDisplayID()).size
+            let screen = ActiveDisplay.watched.bounds // the screen in the frame the model saw last
             for field in ["coordinate", "start_coordinate", "near"] {
                 guard let values = arguments[field] as? [NSNumber], values.count == 2 else { continue }
-                arguments[field] = [values[0].doubleValue * screenSize.width / gridSize,
-                                    values[1].doubleValue * screenSize.height / gridSize]
+                arguments[field] = [screen.minX + values[0].doubleValue * screen.width / gridSize,
+                                    screen.minY + values[1].doubleValue * screen.height / gridSize]
             }
         }
         let result: String

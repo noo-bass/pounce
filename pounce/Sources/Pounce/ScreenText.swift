@@ -26,7 +26,8 @@ enum ScreenText {
     static func find(_ query: String) -> Result<[Match], Error> {
         let wanted = query.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { return .success([]) }
-        switch captureMainScreen() {
+        let display = ActiveDisplay.watched // the screen the model is looking at
+        switch capture(display) {
         case .failure(let error):
             return .failure(error)
         case .success(let image):
@@ -38,7 +39,7 @@ enum ScreenText {
             } catch {
                 return .failure(error)
             }
-            let screenSize = CGDisplayBounds(CGMainDisplayID()).size
+            let screen = display.bounds
             var exact: [Match] = []
             var partial: [Match] = []
             for observation in request.results ?? [] {
@@ -47,8 +48,8 @@ enum ScreenText {
                       let box = try? candidate.boundingBox(for: range)?.boundingBox
                 else { continue }
                 // Vision boxes are 0...1 from the bottom-left; the screen is points from the top-left.
-                let frame = CGRect(x: box.minX * screenSize.width, y: (1 - box.maxY) * screenSize.height,
-                                   width: box.width * screenSize.width, height: box.height * screenSize.height)
+                let frame = CGRect(x: screen.minX + box.minX * screen.width, y: screen.minY + (1 - box.maxY) * screen.height,
+                                   width: box.width * screen.width, height: box.height * screen.height)
                 let match = Match(text: candidate.string, frame: frame)
                 if candidate.string.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(wanted) == .orderedSame {
                     exact.append(match)
@@ -60,25 +61,19 @@ enum ScreenText {
         }
     }
 
-    /// The main screen at full resolution, without this app's windows. Blocks until captured, so call it off the main thread.
-    private static func captureMainScreen() -> Result<CGImage, Error> {
+    /// One screen at full resolution, without this app's windows. Blocks until captured, so call it off the main thread.
+    private static func capture(_ display: ActiveDisplay.Display) -> Result<CGImage, Error> {
         let done = DispatchSemaphore(value: 0)
         var outcome: Result<CGImage, Error> = .failure(NSError(domain: "ScreenText", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "screen capture timed out"]))
         Task.detached {
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
-                    throw NSError(domain: "ScreenText", code: 2, userInfo: [NSLocalizedDescriptionKey: "main display not found"])
-                }
-                let thisApp = content.applications.filter { $0.processID == getpid() }
-                let configuration = SCStreamConfiguration()
-                let pixelsPerPoint = Int(NSScreen.screens.first?.backingScaleFactor ?? 2) // full resolution reads small text best
-                configuration.width = display.width * pixelsPerPoint
-                configuration.height = display.height * pixelsPerPoint
-                configuration.showsCursor = false
-                let filter = SCContentFilter(display: display, excludingApplications: thisApp, exceptingWindows: [])
-                outcome = .success(try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
+                // The screen's own resolution: 2 for a Retina screen, 1 for most external ones. Doubling a 1x ultrawide
+                // made a 6880x2880 image, on which Vision found no text at all.
+                let pixelWidth = CGDisplayCopyDisplayMode(display.id)?.pixelWidth ?? Int(display.bounds.width)
+                let pixelsPerPoint = max(1, Int((Double(pixelWidth) / display.bounds.width).rounded()))
+                let plan = try await ScreenFrames.capturePlan(for: display, pixelsPerPoint: pixelsPerPoint)
+                outcome = .success(try await SCScreenshotManager.captureImage(contentFilter: plan.filter, configuration: plan.configuration))
             } catch {
                 outcome = .failure(error)
             }

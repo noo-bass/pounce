@@ -12,6 +12,8 @@ Every launch shows Kibby's launch screen:
 - **Your Gemini API key**, saved in your login Keychain, never in a file. Each copy of the app keeps its own, and reading it never shows a password prompt.
 - **Launch Kibby**, which unlocks once everything is ticked. No Gemini session is used before you press it.
 
+**More than one screen:** Kibby sits on your main screen and watches the one you're working on, the screen holding your focused window, switching as you move. Her paw reaches every screen.
+
 **To say goodbye**, hover over Kibby and click the × at the top-right of the bed: Kibby waves you off and Pounce hangs up and quits. The paw in the menu bar has Stop and Quit too.
 
 The transcript is written to `~/Library/Logs/Pounce/transcript.log`.
