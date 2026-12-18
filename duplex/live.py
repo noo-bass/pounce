@@ -35,12 +35,12 @@ SYSTEM_INSTRUCTION = (
     "call point_at with that element's text exactly as it appears on screen, and keep talking while you point. "
     "When the user asks you to do something on the Mac, use the mouse and keyboard functions. "
     "Coordinates are pixels in the screen frames you see, from the top-left. "
-    "Keyboard shortcuts on this Mac use cmd, for example cmd+c to copy."
+    "Keyboard shortcuts on this Mac use cmd, for example cmd+c to copy. "
+    "Each function result starts with ok or error. Never say an action happened until its result says ok; "
+    "while you wait, say you are waiting. If a result is an error, say what the error says, word for word."
 )
 OVERLAY_BINARY = Path(__file__).resolve().parent.parent / "overlay/.build/debug/Overlay"
 OVERLAY_REPLY_TIMEOUT_SECONDS = 3.0
-CONFIRM_ACTIONS = "--confirm-actions" in sys.argv
-ACTIONS_THAT_ONLY_LOOK = {"point_at", "screenshot", "zoom", "cursor_position", "wait"}
 COORDINATE_FIELDS = ("coordinate", "start_coordinate", "region")
 
 POINT = {"type": "array", "items": {"type": "number"}, "description": "[x, y] in frame pixels."}
@@ -115,7 +115,6 @@ TOOLS = [
 
 speaker_on_open_line = None  # whose transcript words the current console line is collecting
 frame_size_and_screen_size = None  # set by each capture; coordinates from the model are in frame pixels
-confirmation_lock = asyncio.Lock()  # one terminal prompt at a time when calls arrive together
 
 
 def log(text):
@@ -192,17 +191,9 @@ async def answer_function_call(session, overlay, call):
     else:
         command = overlay_command_for(call.name, arguments)
         log(f"call: {command}")
-        approved = True
-        if CONFIRM_ACTIONS and call.name not in ACTIONS_THAT_ONLY_LOOK:
-            async with confirmation_lock:
-                answer = await asyncio.to_thread(input, f"\nRun {command}? [y/N] ")
-            approved = answer.strip().lower() == "y"
-        if approved:
-            # hold_key and wait legitimately take as long as their duration.
-            timeout_seconds = OVERLAY_REPLY_TIMEOUT_SECONDS + float(arguments.get("duration", 0))
-            result = await overlay.request(command, timeout_seconds)
-        else:
-            result = "error the user declined this action"
+        # hold_key and wait legitimately take as long as their duration.
+        timeout_seconds = OVERLAY_REPLY_TIMEOUT_SECONDS + float(arguments.get("duration", 0))
+        result = await overlay.request(command, timeout_seconds)
     log(f"result: {result}")
     await session.send(
         {

@@ -12,7 +12,7 @@ cp .env.example .env   # then paste your key into .env
 uv run duplex/live.py
 ```
 
-The model can point the dot at things (`point_at`) and use Claude's 17 computer use actions (click, type, key, scroll, drag and so on), which the overlay carries out on your real Mac. Add `--confirm-actions` to approve each mouse or keyboard action in the terminal first. Every call and reply is logged with a timestamp.
+The model can point the dot at things (`point_at`) and use Claude's 17 computer use actions (click, type, key, scroll, drag and so on), which the overlay carries out on your real Mac. Actions run straight away, without asking; press Ctrl+C in the terminal to hang up and stop them. Every call and reply is logged with a timestamp.
 
 `screenshot` and `zoom` only save a file for now: the model sees the screen through the 1 frame per second stream, not through those.
 
