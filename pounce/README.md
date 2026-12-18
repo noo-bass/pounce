@@ -4,16 +4,12 @@ The Mac app. It talks to Google's `gemini-live-1` directly, with no Python: it s
 
 ## Install
 
-```bash
-pounce/install.sh
-```
-
-That builds an optimised `Pounce.app`, signs it with your Apple Development certificate, puts it in `/Applications` (or `~/Applications` if that isn't writable) and opens it. After that, open Pounce like any other app.
+Download the latest `Pounce.dmg` from [Releases](https://github.com/noo-bass/pounce/releases), open it and drag Pounce to Applications. It's signed with a Developer ID and notarized by Apple, so it opens without a warning.
 
 Every launch shows Kibby's launch screen:
 
-- **Three permissions**, each with an Allow button that turns into a tick: **Microphone** to hear you, **Screen Recording** to see the screen (Kibby, the bubble and the paw are left out of what the model sees), and **Accessibility** to press, click and type. Screen Recording only takes effect after a restart, so the screen has a Restart button for it.
-- **Your Gemini API key**, saved in your login Keychain, never in a file. A key in `.env` or `GEMINI_API_KEY` is copied into the Keychain the first time.
+- **Three permissions**, each with an Allow button that turns into a tick: **Microphone** to hear you, **Screen Recording** to see the screen (Kibby, the bubble and the paw are left out of what the model sees), and **Accessibility** to press, click and type. Screen Recording only takes effect after a restart, so the screen has a Restart button for it. macOS ties these permissions to the app's exact signature, so a switch left on for an older or differently signed copy doesn't count: Allow clears it and asks again.
+- **Your Gemini API key**, saved in your login Keychain, never in a file. Each copy of the app keeps its own, and reading it never shows a password prompt.
 - **Launch Kibby**, which unlocks once everything is ticked. No Gemini session is used before you press it.
 
 **To say goodbye**, hover over Kibby and click the × at the top-right of the bed: Kibby waves you off and Pounce hangs up and quits. The paw in the menu bar has Stop and Quit too.
@@ -22,11 +18,16 @@ The transcript is written to `~/Library/Logs/Pounce/transcript.log`.
 
 ## Develop
 
+Builds from this checkout are called **Pounce Dev** (`com.noo-bass.pounce.dev`), with their own permissions and saved key, so they never take the released app's.
+
 ```bash
-pounce/run.sh
+pounce/run.sh       # debug build in pounce/.build, transcript in this terminal
+pounce/install.sh   # optimised Pounce Dev in your Applications folder
 ```
 
-Builds a debug `Pounce.app` in `pounce/.build`, signs it and opens it with the transcript in your terminal. `pounce/run.sh --check-devices` captures one second of screen and microphone without connecting. Because the app is signed with the same certificate either way, macOS keeps its permissions across rebuilds.
+`pounce/run.sh --check-devices` captures one second of screen and microphone without connecting. A key in `.env` or `GEMINI_API_KEY` is saved to Pounce Dev's Keychain entry the first time.
+
+To release: `pounce/release.sh 0.2` builds the optimised app, signs it with your Developer ID, wraps it in a disk image, and has Apple notarize it. It needs a Developer ID Application certificate and notarization login saved with `xcrun notarytool store-credentials pounce`.
 
 ## What the model can do
 

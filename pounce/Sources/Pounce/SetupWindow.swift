@@ -24,12 +24,26 @@ final class Permissions {
         AVCaptureDevice.requestAccess(for: .audio) { _ in Task { @MainActor in self.refresh() } }
     }
 
+    // macOS ties these two permissions to the exact signature. A "Pounce" switched on in System Settings may belong to
+    // another copy (an older download, or one signed with a different certificate), and then this copy stays blocked.
+    // So Allow first forgets whatever macOS holds for this app's name, then asks fresh: macOS shows its own prompt,
+    // which leads to the switch that belongs to this copy.
+
     func requestScreenRecording() {
-        if !CGRequestScreenCaptureAccess() { openSettings("Privacy_ScreenCapture") }
+        forgetPermission("ScreenCapture")
+        _ = CGRequestScreenCaptureAccess()
     }
 
     func requestAccessibility() {
-        if !AccessibilityTree.isTrusted(promptIfNot: true) { openSettings("Privacy_Accessibility") }
+        forgetPermission("Accessibility")
+        _ = AccessibilityTree.isTrusted(promptIfNot: true)
+    }
+
+    private func forgetPermission(_ service: String) {
+        guard let bundleId = Bundle.main.bundleIdentifier,
+              let reset = try? Process.run(URL(fileURLWithPath: "/usr/bin/tccutil"), arguments: ["reset", service, bundleId])
+        else { return }
+        reset.waitUntilExit()
     }
 
     private func openSettings(_ pane: String) {
@@ -48,7 +62,7 @@ enum SetupWindow {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
-        window.level = .floating
+        window.level = .normal // macOS's permission prompts and System Settings must be able to come in front of it
         window.isReleasedWhenClosed = false
         let content = NSHostingView(rootView: SetupView(permissions: permissions) { key in
             window.close()
@@ -62,14 +76,16 @@ enum SetupWindow {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Screen Recording only takes effect in a fresh process. Reopens the app, keeping its output in the same terminal.
+    /// Screen Recording only takes effect in a fresh process. A small shell script waits until this copy has fully quit,
+    /// then opens it again (opening it while it is still running would just bring the old one forward).
     @MainActor static func restart() {
-        var arguments = ["-n", Bundle.main.bundlePath]
-        if let terminal = ttyname(STDOUT_FILENO) {
-            let path = String(cString: terminal)
-            arguments = ["-n", "--stdout", path, "--stderr", path, Bundle.main.bundlePath]
+        var openArguments = "\"$1\""
+        if let terminal = ttyname(STDOUT_FILENO) { // keep the transcript in the same terminal during development
+            openArguments = "--stdout \"$2\" --stderr \"$2\" \"$1\""
         }
-        _ = try? Process.run(URL(fileURLWithPath: "/usr/bin/open"), arguments: arguments)
+        let script = "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.1; done; open \(openArguments)"
+        let terminalPath = ttyname(STDOUT_FILENO).map { String(cString: $0) } ?? ""
+        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script, "relaunch", Bundle.main.bundlePath, terminalPath])
         NSApp.terminate(nil)
     }
 }
@@ -115,6 +131,11 @@ private struct SetupView: View {
                     granted: permissions.screenRecording, allow: permissions.requestScreenRecording)
                 row("Accessibility", why: "To press buttons, click and type", symbol: "hand.point.up.left.fill",
                     granted: permissions.accessibility, allow: permissions.requestAccessibility)
+            }
+
+            if !permissions.screenRecording || !permissions.accessibility {
+                Text("Already switched on in System Settings? That switch may belong to another copy of Pounce. Press Allow, then switch Pounce on again.")
+                    .font(.system(size: 12, design: .rounded)).foregroundStyle(Palette.outline).multilineTextAlignment(.center)
             }
 
             if !permissions.screenRecording {
