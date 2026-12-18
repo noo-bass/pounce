@@ -6,12 +6,30 @@ final class Microphone {
     private static let chunkBytes = 3_200 // 100 ms: 1,600 samples of 2 bytes
 
     private let engine = AVAudioEngine()
+    private var configurationWatcher: Any?
 
     func start(onChunk: @escaping (Data) -> Void) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw NSError(domain: "Microphone", code: 1, userInfo: [NSLocalizedDescriptionKey:
                 "microphone permission denied: allow this app in System Settings > Privacy & Security > Microphone"])
         }
+        try listen(onChunk: onChunk)
+        // When the input changes (AirPods connect, a display's microphone appears), macOS stops the engine and says
+        // nothing else: Kibby would silently stop hearing you. Start listening again on the new input.
+        configurationWatcher = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.engine.inputNode.removeTap(onBus: 0)
+            self.engine.stop()
+            do {
+                try self.listen(onChunk: onChunk)
+                Console.log("microphone changed; listening again")
+            } catch {
+                Console.log("microphone changed and could not restart: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func listen(onChunk: @escaping (Data) -> Void) throws {
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0,
@@ -49,6 +67,7 @@ final class Microphone {
     }
 
     func stop() {
+        if let configurationWatcher { NotificationCenter.default.removeObserver(configurationWatcher) }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
     }

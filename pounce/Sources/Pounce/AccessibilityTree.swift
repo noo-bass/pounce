@@ -50,14 +50,19 @@ enum AccessibilityTree {
     }
 
     /// Labelled, visible elements of the frontmost app, in reading order.
-    static func labelledElements(maximumVisited: Int = 3000) -> [LabelledElement] {
+    /// Only the window you're looking at, then the menu bar: walking every window of the app used the whole budget on
+    /// Chrome's other windows, tab strips and bookmarks, and never reached the web page itself.
+    static func labelledElements(maximumVisited: Int = 5000) -> [LabelledElement] {
         guard let frontmostApp = frontmostApp() else { return [] }
         let appElement = appElement(frontmostApp)
+        let focusedWindow = attribute(appElement, kAXFocusedWindowAttribute).map { $0 as! AXUIElement }
+        let menuBar = attribute(appElement, kAXMenuBarAttribute).map { $0 as! AXUIElement }
+        let roots = focusedWindow.map { [$0] + (menuBar.map { [$0] } ?? []) } ?? [appElement]
 
         var found: [LabelledElement] = []
-        var toVisit = [appElement]
+        var toVisit = Array(roots.reversed()) // reversed so popLast takes the window first
         var visitedCount = 0
-        // shortcut: caps the walk at 3000 elements, so huge web pages may be cut off; filter by visible window region if that bites
+        // shortcut: caps the walk at 5000 elements, so an enormous page may be cut off; filter by the visible region if that bites
         while let element = toVisit.popLast(), visitedCount < maximumVisited {
             visitedCount += 1
             if let label = label(of: element), let frame = frame(of: element), frame.width > 0, frame.height > 0 {
