@@ -134,6 +134,7 @@ enum ModelFunctions {
             let json = (try? JSONSerialization.data(withJSONObject: arguments)).map { String(decoding: $0, as: UTF8.self) } ?? ""
             result = ComputerActions.perform(name, jsonInput: json, showTarget: showTarget)
         }
+        if !["point_at", "cursor_position", "wait"].contains(name) { ElementMarks.noteAction() }
         return "\(result); \(AccessibilityTree.frontmostSummary())"
     }
 }

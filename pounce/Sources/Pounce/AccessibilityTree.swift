@@ -7,6 +7,7 @@ struct LabelledElement {
     let role: String
     let label: String
     let frame: CGRect
+    var isWebContent = false // inside a browser's page, rather than its toolbar, tabs or bookmarks
 }
 
 /// Reads the frontmost app's buttons, fields, menus and text through the macOS Accessibility API.
@@ -60,25 +61,36 @@ enum AccessibilityTree {
         let roots = focusedWindow.map { [$0] + (menuBar.map { [$0] } ?? []) } ?? [appElement]
 
         var found: [LabelledElement] = []
-        var toVisit = Array(roots.reversed()) // reversed so popLast takes the window first
+        var toVisit = roots.reversed().map { ($0, false) } // reversed so popLast takes the window first
         var visitedCount = 0
         // shortcut: caps the walk at 5000 elements, so an enormous page may be cut off; filter by the visible region if that bites
-        while let element = toVisit.popLast(), visitedCount < maximumVisited {
+        while let (element, insideWebPage) = toVisit.popLast(), visitedCount < maximumVisited {
             visitedCount += 1
+            let role = stringAttribute(element, kAXRoleAttribute) ?? "unknown"
             if let label = label(of: element), let frame = frame(of: element), frame.width > 0, frame.height > 0 {
-                found.append(LabelledElement(element: element, role: stringAttribute(element, kAXRoleAttribute) ?? "unknown", label: label, frame: frame))
+                found.append(LabelledElement(element: element, role: role, label: label, frame: frame, isWebContent: insideWebPage))
             }
-            toVisit.append(contentsOf: children(of: element).reversed()) // reversed so popLast walks in reading order
+            let childrenAreWeb = insideWebPage || role == "AXWebArea"
+            toVisit.append(contentsOf: children(of: element).reversed().map { ($0, childrenAreWeb) }) // reversed: reading order
         }
         return found
     }
 
-    /// Exact label matches first, then labels that contain the query, each in reading order. Case is ignored.
+    /// Exact label matches first, then labels containing the query as whole words ("Go" no longer matches "Google").
+    /// Within each, things on a web page come before the browser's own toolbar, tabs and bookmarks: "Play" once opened a
+    /// bookmark called "Play Emulator" instead of pressing the video's play button. Case is ignored.
     static func matches(for query: String, in elements: [LabelledElement]) -> [LabelledElement] {
         let wanted = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !wanted.isEmpty else { return [] }
         let exact = elements.filter { $0.label.lowercased() == wanted }
-        return exact + elements.filter { $0.label.lowercased() != wanted && $0.label.lowercased().contains(wanted) }
+        let wholeWord = elements.filter { $0.label.lowercased() != wanted && containsWholeWords(wanted, in: $0.label) }
+        let pageFirst = { (items: [LabelledElement]) in items.filter(\.isWebContent) + items.filter { !$0.isWebContent } }
+        return pageFirst(exact) + pageFirst(wholeWord)
+    }
+
+    static func containsWholeWords(_ wanted: String, in text: String) -> Bool {
+        let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: wanted) + "(?![\\p{L}\\p{N}])"
+        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// Closest to `near` first when the model gave a rough position; otherwise the order is kept.

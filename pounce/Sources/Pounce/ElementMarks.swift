@@ -28,9 +28,23 @@ enum ElementMarks {
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var latest: [Int: Mark] = [:]
+    /// Set by every action, cleared by the next frame. A click usually changes the page, so the numbers on the frame
+    /// before it may now point at something else: the model once pressed the same number twice in a row, and the second
+    /// press opened the wrong search result.
+    nonisolated(unsafe) private static var actedSinceLastFrame = false
 
-    /// The marks on the frame the model saw last.
-    static func mark(numbered number: Int) -> Mark? { lock.withLock { latest[number] } }
+    static func noteAction() { lock.withLock { actedSinceLastFrame = true } }
+
+    /// The marks on the frame the model saw last, or nil with the reason they can't be used.
+    static func mark(numbered number: Int) -> Result<Mark, ElementMarksError> {
+        lock.withLock {
+            if actedSinceLastFrame { return .failure(.staleAfterAction) }
+            guard let mark = latest[number] else { return .failure(.noSuchTag) }
+            return .success(mark)
+        }
+    }
+
+    enum ElementMarksError: Error { case staleAfterAction, noSuchTag }
 
     /// Finds the clickable elements of the focused window that are visible on `display`, numbered in reading order.
     static func collect(on display: CGRect, maximumVisited: Int = 5000) -> [Mark] {
@@ -73,7 +87,10 @@ enum ElementMarks {
 
     /// Draws the tags on a frame of `display` and makes these marks the ones click_element refers to.
     static func draw(_ marks: [Mark], on image: CGImage, display: CGRect) -> CGImage {
-        lock.withLock { latest = Dictionary(uniqueKeysWithValues: marks.map { ($0.number, $0) }) }
+        lock.withLock {
+            latest = Dictionary(uniqueKeysWithValues: marks.map { ($0.number, $0) })
+            actedSinceLastFrame = false
+        }
         guard !marks.isEmpty,
               let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)

@@ -102,7 +102,12 @@ enum AppActions {
     /// Clicks the element with this number in the frame the model saw last: pressed through Accessibility when it can be,
     /// otherwise clicked at its centre. Refuses if the page has moved since, rather than click whatever is there now.
     static func clickElement(_ number: Int, showTarget: (CGPoint) -> Void) -> String {
-        guard let mark = ElementMarks.mark(numbered: number) else {
+        let mark: ElementMarks.Mark
+        switch ElementMarks.mark(numbered: number) {
+        case .success(let found): mark = found
+        case .failure(.staleAfterAction):
+            return "error the screen may have changed since your last action, so the old numbers can't be trusted; wait for the next frame and pick again"
+        case .failure(.noSuchTag):
             return "error there's no tag \(number) in the latest frame; look again and pick a number you can see"
         }
         let name = "\(mark.role) \(mark.label.map { "\"\(oneLine($0))\"" } ?? "(no name)")"
