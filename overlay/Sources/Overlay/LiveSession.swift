@@ -3,7 +3,7 @@ import Foundation
 /// One conversation with Gemini's Live Interactions API: created over HTTPS, then streamed over a WebSocket.
 /// Written straight against the wire protocol the google-genai Python SDK speaks, so no SDK is needed.
 final class LiveSession: NSObject, URLSessionWebSocketDelegate {
-    static let model = "gemini-3.8-live" // named in the google-genai SDK tests; not yet confirmed for this key
+    static let model = "gemini-live-1" // the non-duplex live model on the Interactions API
     private static let host = "generativelanguage.googleapis.com"
     private static let apiRevision = "2026-05-20"
 
@@ -45,7 +45,6 @@ final class LiveSession: NSObject, URLSessionWebSocketDelegate {
             "tools": functions,
             "generation_config": [
                 "audio_config": ["input_stream": "audio/pcm;rate=\(microphoneRate)"],
-                "thinking_level": "low", // the lowest this model accepts: it refuses "minimal", and there is no "off"
             ] as [String: Any],
         ] as [String: Any])
         let (data, response) = try await urlSession.data(for: request)
